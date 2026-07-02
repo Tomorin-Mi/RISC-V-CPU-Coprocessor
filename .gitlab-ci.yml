@@ -1,0 +1,41 @@
+stages:
+  - test
+  - build
+
+# This is silly, but due to CSE not providing a Docker repository,
+# and presumably the typical restriction on publishing parts of
+# assignments publicly, and due to the somewhat lackluster ecosystem
+# for FOSS CI for HDL, we have to re-download python and VUnit every
+# time this runs.
+#
+# An even sillier workaround would be to download static python3
+# and pip binaries and cache them, but that's a bit too silly.
+compile_tests:
+  stage: test
+  image: ghdl/ghdl:6.0.0-mcode-ubuntu-24.04
+  script:
+    - apt update -qq
+    - apt install -y python3 python3-pip
+    - pip install --break-system-packages vunit-hdl
+    - python3 run.py --compile
+  cache:
+    # TODO cache on image digest
+    key: vunit-libs
+    paths:
+      - vunit_out/
+
+run_tests:
+  stage: test
+  image: ghdl/ghdl:6.0.0-mcode-ubuntu-24.04
+  needs: [compile_tests]
+  script:
+    - apt update -qq
+    - apt install -y python3 python3-pip
+    - pip install --break-system-packages vunit-hdl
+    - python3 run.py
+  cache:
+    # TODO cache on image digest
+    key: vunit-libs
+    paths:
+      - vunit_out/
+    policy: pull

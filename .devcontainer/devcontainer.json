@@ -1,0 +1,20 @@
+{
+	"name": "VHDL",
+	"build": {
+		"dockerfile": "Dockerfile",
+		"options": [
+			"--platform=linux/amd64"
+		]
+	},
+	"customizations": {
+		"vscode": {
+			"extensions": [
+				"teros-technology.teroshdl"
+			]
+		}
+	},
+	"mounts": [
+		"source=${localWorkspaceFolder},target=/workspace,type=bind"
+	],
+	"workspaceFolder": "/workspace"
+}
