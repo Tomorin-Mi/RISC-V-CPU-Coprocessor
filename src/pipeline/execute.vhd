@@ -47,23 +47,20 @@ begin
     -- We drive the ALU irrespective of what the instruction is. System instructions
     -- or instructions that write special values, e.g., branch and jump instructions,
     -- override the value passed to writeback.
-    process (rst, valid_in, alu_op, alu_sub_op, operand_1, operand_2) begin
+    process (rst, valid_in, alu_op, alu_sub_op, instr_type, operand_1, operand_2) begin
         pc_mutation_action <= INCREMENT;
 
         case alu_op is
             when OP_ADD =>
                 -- Glorious RISC-V allows ignoring integer overflow, so no exception
                 -- needed here.
-                if alu_sub_op = OP_SUB then
+                if alu_sub_op = OP_SUB and instr_type = R then
                     alu_result <= std_logic_vector(unsigned(operand_1) - unsigned(operand_2));
                 else
                     alu_result <= std_logic_vector(unsigned(operand_1) + unsigned(operand_2));
                 end if;
             when OP_SLL =>
-                -- TODO
-                assert false
-                    report "SLL not implemented"
-                    severity failure;
+                    alu_result <= std_logic_vector(shift_left(unsigned(operand_1), to_integer(unsigned(operand_2(4 downto 0)))));
             when OP_SLT =>
                 if signed(operand_1) < signed(operand_2) then
                     alu_result <= std_logic_vector(to_unsigned(1, REGISTER_WIDTH));
@@ -80,15 +77,10 @@ begin
                 alu_result <= operand_1 xor operand_2;
             when OP_SRL =>
                 if alu_sub_op = OP_SRA then
-                    -- TODO
-                    assert false
-                        report "SRA not implemented"
-                        severity failure;
+                    -- Also-glorious VHDL-2008 added a shift right arithmetic operator.
+                    alu_result <= std_logic_vector(signed(operand_1) sra to_integer(unsigned(operand_2(4 downto 0))));
                 else
-                    -- TODO
-                    assert false
-                        report "SRL not implemented"
-                        severity failure;
+                    alu_result <= std_logic_vector(shift_right(unsigned(operand_1), to_integer(unsigned(operand_2(4 downto 0)))));
                 end if;
             when OP_OR =>
                 alu_result <= operand_1 or operand_2;
