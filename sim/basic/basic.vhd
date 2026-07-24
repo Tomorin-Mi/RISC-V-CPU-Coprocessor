@@ -417,6 +417,172 @@ begin
                     "Register mismatch for x12 (and)"
                 );
             end if;
+    --tests for sub
+   if run("SUB works correctly with positive and negative results") then
+                instr_mem_array <= (
+                    "00000001010000000000000010010011",  -- ADDI x1, x0, 20
+                    "00000000100000000000000100010011",  -- ADDI x2, x0, 8
+                    "00000000000000000000000000010011",  -- NOP
+                    "00000000000000000000000000010011",  -- NOP
+                    "00000000000000000000000000010011",  -- NOP
+                    "00000000000000000000000000010011",  -- NOP
+                    "01000000001000001000000110110011",  -- SUB x3, x1, x2
+                    "01000000000100010000001000110011",  -- SUB x4, x2, x1
+                    others => "00000000000000000000000000010011"
+                );
+                wait for 1 ps;
+                rst <= '1';
+                wait for CLOCK_PERIOD * 3;
+                wait until falling_edge(clk);
+                rst <= '0';
+                wait for CLOCK_PERIOD * 14;
+
+                check_equal( unsigned(reg_file_spy(3)), 12, "Register mismatch for x3 (SUB positive result)");
+                check_equal(signed(reg_file_spy(4)),-12,"Register mismatch for x4 (SUB negative/underflow result)");
+            end if;
+ 
+            if run("SUB is not misidentified from an ADDI immediate resembling its funct7") then
+                instr_mem_array <= (
+                    "00000110010000000000001010010011",  -- ADDI x5, x0, 100
+                    "00000000000000000000000000010011",  -- NOP
+                    "00000000000000000000000000010011",  -- NOP
+                    "00000000000000000000000000010011",  -- NOP
+                    "00000000000000000000000000010011",  -- NOP
+                    "01000000000000101000000010010011",  -- ADDI x1, x5, 1024
+                    others => "00000000000000000000000000010011"
+                );
+ 
+                wait for 1 ps;
+                rst <= '1';
+                wait for CLOCK_PERIOD * 3;
+                wait until falling_edge(clk);
+                rst <= '0';
+                wait for CLOCK_PERIOD * 12;
+                check_equal(
+                    unsigned(reg_file_spy(1)),
+                    1124,
+                    "Register mismatch for x1 (should be 100+1024=1124, not misread as a subtraction)"
+                );
+            end if;
+ 
+            if run("ADDI sign extension boundary values") then
+                instr_mem_array <= (
+                    "01111111111100000000000010010011",  -- ADDI x1, x0, 2047
+                    "10000000000000000000000100010011",  -- ADDI x2, x0, -2048
+                    "00000000000000000000000110010011",  -- ADDI x3, x0, 0
+                    "11111111111100000000001000010011",  -- ADDI x4, x0, -1
+                    "00000000000100000000001010010011",  -- ADDI x5, x0, 1
+                    others => "00000000000000000000000000010011"
+                );
+ 
+                wait for 1 ps;
+ 
+                rst <= '1';
+                wait for CLOCK_PERIOD * 3;
+                wait until falling_edge(clk);
+ 
+                rst <= '0';
+ 
+                wait for CLOCK_PERIOD * 14;
+                check_equal(signed(reg_file_spy(1)), 2047,"Register mismatch for x1 (max positive 12-bit immediate)");
+                check_equal(signed(reg_file_spy(2)), -2048, "Register mismatch for x2 (max negative/min 12-bit immediate)");
+                check_equal(signed(reg_file_spy(3)), 0,"Register mismatch for x3 (zero immediate)");
+                check_equal(signed(reg_file_spy(4)),-1, "Register mismatch for x4 (all-ones immediate)");
+                check_equal(signed(reg_file_spy(5)),1,  "Register mismatch for x5 (positive one)");
+            end if;
+ 
+            if run("R-type register-register instructions beyond ADD") then
+                instr_mem_array <= (
+                    "00000000010100000000000010010011",  -- ADDI x1, x0, 5
+                    "00000000001000000000000100010011",  -- ADDI x2, x0, 2
+                    "11111111101100000000000110010011",  -- ADDI x3, x0, -5
+                    "00000000000000000000000000010011",  -- NOP
+                    "00000000000000000000000000010011",  -- NOP
+                    "00000000000000000000000000010011",  -- NOP
+                    "00000000000000000000000000010011",  -- NOP
+                    "00000000001000001001001000110011",  -- SLL  x4, x1, x2
+                    "00000000000100011010001010110011",  -- SLT  x5, x3, x1
+                    "00000000000100011011001100110011",  -- SLTU x6, x3, x1
+                    "00000000001000001100001110110011",  -- XOR  x7, x1, x2
+                    "00000000001000011101010000110011",  -- SRL  x8, x3, x2
+                    "01000000001000011101010010110011",  -- SRA  x9, x3, x2
+                    "00000000001100001110010100110011",  -- OR   x10, x1, x3
+                    "00000000001100001111010110110011",  -- AND  x11, x1, x3
+                    others => "00000000000000000000000000010011"
+                );
+ 
+                wait for 1 ps;
+ 
+                rst <= '1';
+                wait for CLOCK_PERIOD * 3;
+                wait until falling_edge(clk);
+ 
+                rst <= '0';
+ 
+                wait for CLOCK_PERIOD * 22;
+                check_equal(unsigned(reg_file_spy(4)), 20, "Register mismatch for x4 (SLL 5<<2)");
+                check_equal(unsigned(reg_file_spy(5)), 1, "Register mismatch for x5 (SLT signed, -5<5)");
+                check_equal(unsigned(reg_file_spy(6)), 0, "Register mismatch for x6 (SLTU unsigned, huge<5)");
+                check_equal(unsigned(reg_file_spy(7)), 7, "Register mismatch for x7 (XOR 5^2)");
+                check_equal(unsigned(reg_file_spy(8)), 1073741822, "Register mismatch for x8 (SRL logical, -5>>2)");
+                check_equal(signed(reg_file_spy(9)), -2, "Register mismatch for x9 (SRA arithmetic, -5>>2)");
+                check_equal(signed(reg_file_spy(10)), -1, "Register mismatch for x10 (OR 5 | -5)");
+                check_equal(unsigned(reg_file_spy(11)), 1, "Register mismatch for x11 (AND 5 & -5)");
+            end if;
+ 
+            if run("Shift instructions handle boundary shift amounts") then
+                instr_mem_array <= (
+                    "00000000000100000000000010010011",  -- ADDI x1, x0, 1
+                    "00000000000000000000000000010011",  -- NOP
+                    "00000000000000000000000000010011",  -- NOP
+                    "00000000000000000000000000010011",  -- NOP
+                    "00000000000000000000000000010011",  -- NOP
+                    "00000000000000001001000100010011",  -- SLLI x2, x1, 0
+                    "00000001111100001001000110010011",  -- SLLI x3, x1, 31
+                    "00000000000000001101001000010011",  -- SRLI x4, x1, 0
+                    others => "00000000000000000000000000010011"
+                );
+ 
+                wait for 1 ps;
+ 
+                rst <= '1';
+                wait for CLOCK_PERIOD * 3;
+                wait until falling_edge(clk);
+ 
+                rst <= '0';
+ 
+                wait for CLOCK_PERIOD * 14;
+ 
+                check_equal(unsigned(reg_file_spy(2)), 1, "Register mismatch for x2 (1 SLL 0, should be unchanged)");
+                check_equal(signed(reg_file_spy(3)), -2147483648, "Register mismatch for x3 (1 SLL 31)");
+                check_equal(unsigned(reg_file_spy(4)), 1, "Register mismatch for x4 (1 SRL 0, should be unchanged)");
+            end if;
+ 
+            if run("NOP does not modify architectural state") then
+                instr_mem_array <= (
+                    "00000000000000000000000000010011",  -- NOP
+                    "00000000000000000000000000010011",  -- NOP
+                    "00000000000000000000000000010011",  -- NOP
+                    "00000000000000000000000000010011",  -- NOP
+                    "00000000000000000000000000010011",  -- NOP
+                    "00000000000000000000000000010011",  -- NOP
+                    "00000000010100000000000010010011",  -- ADDI x1, x0, 5 (after the NOPs)
+                    others => "00000000000000000000000000010011"
+                );
+ 
+                wait for 1 ps;
+ 
+                rst <= '1';
+                wait for CLOCK_PERIOD * 3;
+                wait until falling_edge(clk);
+ 
+                rst <= '0';
+ 
+                wait for CLOCK_PERIOD * 14;
+ 
+                check_equal(unsigned(reg_file_spy(1)), 5, "Register mismatch for x1 (instruction after a run of NOPs should still execute correctly)");
+                check_equal(unsigned(reg_file_spy(2)), 0, "Register mismatch for x2 (never written -- confirms NOPs wrote nothing)");
+            end if;
         end loop;
 
         test_runner_cleanup(runner);
