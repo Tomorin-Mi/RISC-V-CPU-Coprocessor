@@ -5,6 +5,7 @@
 -- Any implementation details or assignment details are elsewhere.
 library ieee;
 use ieee.std_logic_1164.all;
+use ieee.numeric_std.all;
 
 package riscv is
     constant REGISTER_WIDTH    : integer := 32;
@@ -32,7 +33,8 @@ package riscv is
     constant OP_REG    : opcode_t := "0110011";
     constant OP_LOAD   : opcode_t := "0000011";
     constant OP_STORE  : opcode_t := "0100011";
-    constant OP_JUMP   : opcode_t := "1101111";
+    constant OP_JAL    : opcode_t := "1101111";
+    constant OP_JALR   : opcode_t := "1100111";
     constant OP_BRANCH : opcode_t := "1100011";
     constant OP_SYSTEM : opcode_t := "1110011";
     constant OP_LUI    : opcode_t := "0110111";
@@ -53,10 +55,19 @@ package riscv is
     constant OP_SUB    : funct7_t := "0100000";
     constant OP_SRA    : funct7_t := "0100000";
 
+    constant B_BEQ     : funct3_t := "000";
+    constant B_BNE     : funct3_t := "001";
+    constant B_BLT     : funct3_t := "010";
+    constant B_BLTU    : funct3_t := "011";
+    constant B_BGE     : funct3_t := "100";
+    constant B_BGEU    : funct3_t := "101";
+
     -- These functions are all one-liners, placed here to keep any RISC-V specific encodings,
     -- including the positions of arguments within instructions, in one place.
     -- Immediate handling here is a bit messy, due to the number of instructions that have
-    -- different schemes for the immediate.
+    -- different schemes for the immediate. The constant INSTRUCTION_WIDTH is used for uniformity
+    -- in signatures, but the function bodies themselves use fixed indices (specifically to allow
+    -- the decoder to not do that).
     function get_opcode(instruction : std_logic_vector (INSTRUCTION_WIDTH - 1 downto 0)) return opcode_t;
     function get_rs1(instruction    : std_logic_vector (INSTRUCTION_WIDTH - 1 downto 0)) return regidx_t;
     function get_rs2(instruction    : std_logic_vector (INSTRUCTION_WIDTH - 1 downto 0)) return regidx_t;
@@ -64,6 +75,8 @@ package riscv is
     function get_funct3(instruction : std_logic_vector (INSTRUCTION_WIDTH - 1 downto 0)) return funct3_t;
     function get_funct7(instruction : std_logic_vector (INSTRUCTION_WIDTH - 1 downto 0)) return funct7_t;
     function get_imm12(instruction  : std_logic_vector (INSTRUCTION_WIDTH - 1 downto 0)) return std_logic_vector;
+    function get_immb(instruction   : std_logic_vector (INSTRUCTION_WIDTH - 1 downto 0)) return std_logic_vector;
+    function get_immj(instruction   : std_logic_vector (INSTRUCTION_WIDTH - 1 downto 0)) return std_logic_vector;
 end package;
 
 package body riscv is
@@ -80,6 +93,7 @@ package body riscv is
     end function;
 
     function get_rd(instruction : std_logic_vector (INSTRUCTION_WIDTH - 1 downto 0)) return regidx_t is begin
+        assert to_integer(unsigned(instruction(19 downto 15))) /= 10 report "Some instruction decoded rs1=10!" severity warning;
         return instruction(11 downto 7);
     end function;
 
@@ -93,5 +107,13 @@ package body riscv is
 
     function get_imm12(instruction : std_logic_vector (INSTRUCTION_WIDTH - 1 downto 0)) return std_logic_vector is begin
         return instruction(31 downto 20);
+    end function;
+
+    function get_immb(instruction : std_logic_vector (INSTRUCTION_WIDTH - 1 downto 0)) return std_logic_vector is begin
+        return instruction(31) & instruction(7) & instruction(30 downto 25) & instruction(11 downto 8) & "0";
+    end function;
+
+    function get_immj(instruction : std_logic_vector (INSTRUCTION_WIDTH - 1 downto 0)) return std_logic_vector is begin
+        return instruction(31) & instruction(19 downto 12) & instruction(20 downto 20) & instruction(30 downto 21) & "0";
     end function;
 end package body;

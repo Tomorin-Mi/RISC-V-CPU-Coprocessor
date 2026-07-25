@@ -52,6 +52,27 @@ architecture behavioural of core is
     signal operand_1_hazard        : std_logic;
     signal operand_2_hazard        : std_logic;
 
+    -- The decode stage gets its own forwarding unit, and has a stall signal.
+    signal operand_1_branch_hazard              : std_logic;
+    signal operand_2_branch_hazard              : std_logic;
+    signal operand_1_branch_hazard_override_val : std_logic_vector (REGISTER_WIDTH - 1 downto 0);
+    signal operand_2_branch_hazard_override_val : std_logic_vector (REGISTER_WIDTH - 1 downto 0);
+    -- TODO retype to boolean
+    signal branch_stall                         : std_logic;
+
+    -- Bubbling here is accomplished via validity signals. There are a few instances
+    -- where this can occur:
+    --  - A branch is about to be taken,
+    --  - A branch is stalled waiting for a load,
+    --  - (Eventually) non-combinational fetch and memory are busy and can't take new inputs.
+    signal fetch_validity_candidate : std_logic;
+    signal decode_validity_candidate : std_logic;
+
+    -- Branch comparator mappings.
+    signal take_branch   : boolean;
+    signal branch_vector : std_logic_vector(REGISTER_WIDTH - 1 downto 0);
+    signal branch_vector_type : branch_vector_t;
+
     component register_file is
         port (
             clk                 : in  std_logic;
@@ -90,6 +111,34 @@ architecture behavioural of core is
         );
     end component;
 
+    component branch_forwarding_unit is
+        port (
+            instr : in std_logic_vector (INSTRUCTION_WIDTH - 1 downto 0);
+            ex_register_write_addr : in natural range 0 to X_REG_COUNT - 1;
+            ex_register_alu_write_val : in std_logic_vector (REGISTER_WIDTH - 1 downto 0);
+            ex_register_write_en : in std_logic;
+            ex_register_write_src : in writeback_source_t;
+            ex_valid : in std_logic;
+            mem_register_write_addr : in natural range 0 to X_REG_COUNT - 1;
+            mem_register_alu_write_val : in std_logic_vector (REGISTER_WIDTH - 1 downto 0);
+            mem_register_mem_write_val : in std_logic_vector (REGISTER_WIDTH - 1 downto 0);
+            mem_register_write_en : in std_logic;
+            mem_register_write_src : in writeback_source_t;
+            mem_valid : in std_logic;
+            wb_register_write_addr : in natural range 0 to X_REG_COUNT - 1;
+            wb_register_alu_write_val : in std_logic_vector (REGISTER_WIDTH - 1 downto 0);
+            wb_register_mem_write_val : in std_logic_vector (REGISTER_WIDTH - 1 downto 0);
+            wb_register_write_en : in std_logic;
+            wb_register_write_src : in writeback_source_t;
+            wb_valid : in std_logic;
+            operand_1_hazard : out std_logic;
+            operand_2_hazard : out std_logic;
+            operand_1_override_val : out std_logic_vector (REGISTER_WIDTH - 1 downto 0);
+            operand_2_override_val : out std_logic_vector (REGISTER_WIDTH - 1 downto 0);
+            branch_stall : out std_logic
+        );
+    end component;
+
     component fetch is
         port (
             pc : in std_logic_vector (REGISTER_WIDTH - 1 downto 0);
@@ -121,7 +170,14 @@ architecture behavioural of core is
             alu_op : out funct3_t;
             alu_sub_op : out funct7_t;
             register_write_addr : out natural range 0 to (X_REG_COUNT - 1);
-            register_write_src : out writeback_source_t
+            register_write_src : out writeback_source_t;
+            branch_comparator_operand_1_override : in std_logic;
+            branch_comparator_operand_1_override_val : in std_logic_vector (REGISTER_WIDTH - 1 downto 0);
+            branch_comparator_operand_2_override : in std_logic;
+            branch_comparator_operand_2_override_val : in std_logic_vector (REGISTER_WIDTH - 1 downto 0);
+            take_branch : out boolean;
+            branch_vector : out std_logic_vector (REGISTER_WIDTH - 1 downto 0);
+            branch_vector_abs : out branch_vector_t
         );
     end component;
 
@@ -140,7 +196,6 @@ architecture behavioural of core is
             register_write_src_in : in writeback_source_t;
             valid : out std_logic;
             register_write_value : out std_logic_vector(REGISTER_WIDTH - 1 downto 0);
-            pc_mutation_action : out pc_mut_type;
             register_write_en : out std_logic;
             register_write_addr : out natural range 0 to (X_REG_COUNT - 1);
             register_write_src : out writeback_source_t
@@ -189,7 +244,24 @@ begin
         if rst = '1' then
             pc <= RESET_VECTOR;
         elsif rising_edge(clk) and pc_en = '1' then
-            pc <= std_logic_vector(unsigned(pc) + 4);
+            if not (?? branch_stall) then
+                if take_branch then
+                    -- While this should be a case statement to explicitly fail a simulation
+                    -- if it maps to anything outside this type, this may cause a synthesizer
+                    -- to hallucinate that it's got more then two types. We'll leave it as an
+                    -- if condition for now, and swap it when needed (e.g., interrupts or
+                    -- exceptions).
+                    if branch_vector_type = RELATIVE then
+                        -- The branch vector is signed, albeit thanks to two's complement
+                        -- this should be fine.
+                        pc <= std_logic_vector(unsigned(if_id_reg.instruction_pc) + unsigned(branch_vector));
+                    else
+                        pc <= branch_vector;
+                    end if;
+                else
+                    pc <= std_logic_vector(unsigned(pc) + 4);
+                end if;
+            end if;
         end if;
     end process;
 
@@ -229,6 +301,32 @@ begin
         operand_2_override_val => operand_2_override_val
     );
 
+    branch_forwarding_unit_inst: branch_forwarding_unit port map (
+        instr => if_id_reg.instruction,
+        ex_register_write_addr => ex_mem_out.register_write_addr,
+        ex_register_alu_write_val => ex_mem_out.register_write_value,
+        ex_register_write_en => ex_mem_out.register_write_en,
+        ex_register_write_src => ex_mem_out.register_write_src,
+        ex_valid => ex_mem_out.valid,
+        mem_register_write_addr => ex_mem_reg.register_write_addr,
+        mem_register_alu_write_val => ex_mem_reg.register_write_value,
+        mem_register_mem_write_val => mem_wb_out.memory_write_value,
+        mem_register_write_en => ex_mem_reg.register_write_en,
+        mem_register_write_src => ex_mem_reg.register_write_src,
+        mem_valid => ex_mem_reg.valid,
+        wb_register_write_addr => mem_wb_reg.register_write_addr,
+        wb_register_alu_write_val => mem_wb_reg.register_write_value,
+        wb_register_mem_write_val => mem_wb_reg.memory_write_value,
+        wb_register_write_en => mem_wb_reg.register_write_en,
+        wb_register_write_src => mem_wb_reg.register_write_src,
+        wb_valid => mem_wb_reg.valid,
+        operand_1_hazard => operand_1_branch_hazard,
+        operand_2_hazard => operand_2_branch_hazard,
+        operand_1_override_val => operand_1_branch_hazard_override_val,
+        operand_2_override_val => operand_2_branch_hazard_override_val,
+        branch_stall => branch_stall
+    );
+
     operand_1_mux: process (operand_1_hazard, id_ex_reg.operand_1, operand_1_override_val) begin
         if ?? operand_1_hazard then
             effective_operand_1 <= operand_1_override_val;
@@ -252,8 +350,16 @@ begin
         instr_mem_valid => instr_mem_valid,
         instr => if_id_out.instruction,
         instr_pc => if_id_out.instruction_pc,
-        valid => if_id_out.valid
+        valid => fetch_validity_candidate
     );
+
+    fetch_out_validity_mux: process (fetch_validity_candidate, take_branch, branch_stall) begin
+        if take_branch or (?? branch_stall) then
+            if_id_out.valid <= '0';
+        else
+            if_id_out.valid <= fetch_validity_candidate;
+        end if;
+    end process;
 
     fetch_clock: process (rst, clk, if_id_out) begin
         if rst = '1' then
@@ -271,7 +377,7 @@ begin
         register_file_reg_b_idx => register_file_reg_b_addr,
         register_file_reg_a_data => register_file_reg_a_data,
         register_file_reg_b_data => register_file_reg_b_data,
-        valid => id_ex_out.valid,
+        valid => decode_validity_candidate,
         opcode_type => id_ex_out.opcode_type,
         operand_1 => id_ex_out.operand_1,
         operand_2 => id_ex_out.operand_2,
@@ -281,8 +387,27 @@ begin
         alu_op => id_ex_out.alu_op,
         alu_sub_op => id_ex_out.alu_sub_op,
         register_write_addr => id_ex_out.register_write_addr,
-        register_write_src => id_ex_out.register_write_src
+        register_write_src => id_ex_out.register_write_src,
+        branch_comparator_operand_1_override => operand_1_branch_hazard,
+        branch_comparator_operand_1_override_val => operand_1_branch_hazard_override_val,
+        branch_comparator_operand_2_override => operand_2_branch_hazard,
+        branch_comparator_operand_2_override_val => operand_2_branch_hazard_override_val,
+        take_branch => take_branch,
+        branch_vector(REGISTER_WIDTH - 1 downto 0) => branch_vector(REGISTER_WIDTH - 1 downto 0),
+        -- TODO rename - this one's unclear.
+        branch_vector_abs => branch_vector_type
     );
+
+    branch_vector(0) <= '0';
+    id_ex_out.instr_pc <= if_id_reg.instruction_pc;
+
+    decode_out_validity_mux: process (decode_validity_candidate, branch_stall) begin
+        if (?? branch_stall) then
+            id_ex_out.valid <= '0';
+        else
+            id_ex_out.valid <= decode_validity_candidate;
+        end if;
+    end process;
 
     decode_clock: process (rst, clk, id_ex_out) begin
         if rst = '1' then
@@ -298,7 +423,7 @@ begin
         instr_type => id_ex_reg.opcode_type,
         operand_1 => effective_operand_1,
         operand_2 => effective_operand_2,
-        pc => pc,
+        pc => id_ex_reg.instr_pc,
         alu_op => id_ex_reg.alu_op,
         alu_sub_op => id_ex_reg.alu_sub_op,
         register_write_en_in => id_ex_reg.register_write_en,
@@ -306,12 +431,10 @@ begin
         register_write_src_in => id_ex_reg.register_write_src,
         valid => ex_mem_out.valid,
         register_write_value => ex_mem_out.register_write_value,
-        pc_mutation_action => open,  -- TODO
         register_write_en => ex_mem_out.register_write_en,
         register_write_addr => ex_mem_out.register_write_addr,
         register_write_src => ex_mem_out.register_write_src
     );
-
 
     execute_clock: process (rst, clk, ex_mem_out) begin
         if rst = '1' then

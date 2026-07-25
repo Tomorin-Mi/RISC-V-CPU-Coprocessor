@@ -29,7 +29,6 @@ entity execute is
         -- Outputs, including propagated control signals from decode.
         valid : out std_logic;
         register_write_value : out std_logic_vector(REGISTER_WIDTH - 1 downto 0);
-        pc_mutation_action : out pc_mut_type;
         register_write_en : out std_logic;
         register_write_addr : out natural range 0 to (X_REG_COUNT - 1);
         register_write_src : out writeback_source_t
@@ -48,8 +47,6 @@ begin
     -- or instructions that write special values, e.g., branch and jump instructions,
     -- override the value passed to writeback.
     process (rst, valid_in, alu_op, alu_sub_op, instr_type, operand_1, operand_2) begin
-        pc_mutation_action <= INCREMENT;
-
         case alu_op is
             when OP_ADD =>
                 -- Glorious RISC-V allows ignoring integer overflow, so no exception

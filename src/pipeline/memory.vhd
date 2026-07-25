@@ -2,7 +2,10 @@
 --  - Written by z5488646 for the UNSW COMP3211 Design Project, 2026 T2.
 
 -- For now, this is using wholly separate memory to instructions (noting this violates RISC-V's ISA) and does
--- so with combinational memory. For now, it also only has 64 slots (i.e., a single cache line).
+-- so with combinational memory. For now, it also only has 64 slots (i.e., a single cache line). This also
+-- makes several assumptions about data memory, namely that the address width matches the width of our registers,
+-- that the data bus also matches the largest single transaction size (32 bits), and that memory is stored little-endian,
+-- which is the default of RV32I assumed by C compilers.
 -- TODO this needs to sign-extend if the variant is not LBU/LHU/LWU.
 library ieee;
 use ieee.std_logic_1164.all;

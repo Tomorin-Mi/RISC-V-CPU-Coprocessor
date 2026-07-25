@@ -8,7 +8,9 @@
 --  - BEQ works as expected.
 
 -- The purpose of this test bench is to ensure the processor is at least functional enough to run the RISC-V compliance tests, that
--- being the basic RV32I tests only.
+-- being the basic RV32I tests only, and some basic compiled C code.
+
+-- TODO port this test bench to use EBREAK to signal end of tests.
 
 -- If writing additional tests, ensure that the blank entries in emulated memory are filled with ADDI $0, $0, 0 (a NOP), or that
 -- instructions beyond those you wish to use in the test will drive the imem_valid signal low, which will prevent them from being
@@ -16,9 +18,13 @@
 
 -- These can be copy-pasted and filled in for each instruction format. It will do for now until a function is written to generate these:
 --     I-type:
---         "000000000000" & "00000" & "000" & "00000" & "0000000"
+--         "000000000000" & "00000" & "000" & "00000" & "0010011"
 --     R-type:
---         "0000000" & "00000" & "00000" & "000" & "00000" & "0000000"
+--         "0000000" & "00000" & "00000" & "000" & "00000" & "0110011"
+--     B-type:
+--         "0" & "000000" & "00000" & "00000" & "000" & "0000" & "0" & "1100011"
+--     J-type (JAL only, JALR has opcode 1100111 and uses the I-type format):
+--         "0" & "0000000000" & "1" & "00000001" & "01000" & "1101111"
 library ieee;
 use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;
@@ -26,7 +32,6 @@ use ieee.numeric_std_unsigned.all;
 
 use work.riscv.all;
 use work.implementation.all;
--- use work.combinational_instruction_memory.all;
 
 library vunit_lib;
 context vunit_lib.vunit_context;
@@ -69,7 +74,7 @@ begin
     mem_proc: process (imem_addr, instr_mem_array)
         variable valid : std_logic := '0';
     begin
-        valid := '1' when (0 <= unsigned(imem_addr(REGISTER_WIDTH - 2 downto 2)) and unsigned(imem_addr(REGISTER_WIDTH - 2 downto 2)) <= 15) else '0';
+        valid := '1' when (0 <= unsigned(imem_addr(REGISTER_WIDTH - 2 downto 2)) and unsigned(imem_addr(REGISTER_WIDTH - 2 downto 2)) <= 63) else '0';
         -- imem_data <= emu_mem.get_memory((others => '0'));
         imem_valid <= valid;
 
@@ -417,8 +422,9 @@ begin
                     "Register mismatch for x12 (and)"
                 );
             end if;
-    --tests for sub
-   if run("SUB works correctly with positive and negative results") then
+
+            --tests for sub
+            if run("SUB works correctly with positive and negative results") then
                 instr_mem_array <= (
                     "00000001010000000000000010010011",  -- ADDI x1, x0, 20
                     "00000000100000000000000100010011",  -- ADDI x2, x0, 8
@@ -582,6 +588,180 @@ begin
  
                 check_equal(unsigned(reg_file_spy(1)), 5, "Register mismatch for x1 (instruction after a run of NOPs should still execute correctly)");
                 check_equal(unsigned(reg_file_spy(2)), 0, "Register mismatch for x2 (never written -- confirms NOPs wrote nothing)");
+            end if;
+
+            if run("BNE works and does not have control hazards") then
+                instr_mem_array <= (
+                    "00000000010100000000000010010011",  -- $x1 <-  5
+                    "00000000000100000001010001100011", -- if $x1 != $x0; then pc <- pc + 4; else nop; end
+                    "00000000000100001000000100110011", -- $x2 <- $x1 + $x1 (should be skipped, causes a hazard)
+                    others => "00000000000000000000000000010011"
+                );
+
+                wait for 1 ps;
+
+                rst <= '1';
+                wait for CLOCK_PERIOD * 3;
+                wait until falling_edge(clk);
+
+                rst <= '0';
+
+                wait until (?? << signal .introductory_tb.uut.mem_wb_reg : mem_wb_reg_t >>.register_write_en) and << signal .introductory_tb.uut.mem_wb_reg : mem_wb_reg_t >>.register_write_addr = 0 for CLOCK_PERIOD * 10;
+                wait until falling_edge(clk);
+
+                check_equal(
+                    unsigned(reg_file_spy(1)),
+                    5,
+                    "Register mismatch for x1 (setup)"
+                );
+
+                check_equal(
+                    unsigned(reg_file_spy(2)),
+                    0,
+                    "Register mismatch for x2 (branch not taken or hazard)"
+                );
+            end if;
+
+            if run("Branch-based loop works") then
+                -- Calculate the 5th fibonnaci number. This tests BLT for looping,
+                -- and whether both data and control hazards are being appropriately
+                -- resolved: The former due to $x3, the loop variable, being decremented
+                -- the instruction before the branch, and the latter by the test exit
+                -- mechanism, which will prematurely trigger if the control hazard isn't
+                -- being dealt with.
+                instr_mem_array <= (
+                    "00000000000100000000000010010011",  -- $x1 <-  1
+                    "00000000000000000000000100010011",  -- $x2 <-  0
+                    "00000000010100000000000110010011",  -- $x3 <-  5
+                    "00000000000000001000001000010011",  -- $x4 <- $x1
+                    "00000000000100010000000010110011",  -- $x1 <- $x1 + $x2
+                    "00000000000000100000000100110011",  -- $x2 <- $x4
+                    "11111111111100011000000110010011",  -- $x3 <- $x3 + (-1)
+                    "11111110001100000010100011100011",  -- if 0 < $x3; then pc <- pc - 16; else nop; end
+                    others => "00000000000000000000000000010011"
+                );
+
+                wait for 1 ps;
+
+                rst <= '1';
+                wait for CLOCK_PERIOD * 3;
+                wait until falling_edge(clk);
+
+                rst <= '0';
+
+                -- The loop here is fairly long, plus we're treating the no-op add after the branch as a
+                -- control hazard, hence we also need to check the validity flag.
+                wait until (?? << signal .introductory_tb.uut.mem_wb_reg : mem_wb_reg_t >>.register_write_en) and (?? << signal .introductory_tb.uut.mem_wb_reg : mem_wb_reg_t >>.valid) and << signal .introductory_tb.uut.mem_wb_reg : mem_wb_reg_t >>.register_write_addr = 0 for CLOCK_PERIOD * 48;
+                wait until falling_edge(clk);
+
+                check_equal(
+                    unsigned(reg_file_spy(3)),
+                    0,
+                    "Register mismatch for x3 (loop not finished)"
+                );
+
+                check_equal(
+                    unsigned(reg_file_spy(1)),
+                    8,
+                    "Register mismatch for x1 (incorrect result)"
+                );
+
+                check_equal(
+                    unsigned(reg_file_spy(2)),
+                    5,
+                    "Register mismatch for x2 (incorrect result)"
+                );
+            end if;
+
+            if run("JAL works and writes to register") then
+                -- This is the same test as branch, albeit unconditionally and writing
+                -- a destination register.
+                instr_mem_array <= (
+                    "00000000010100000000000010010011",  -- $x1 <-  5
+                    "00000000100000000000000111101111", -- $pc <- $pc + 8; $x3 <- $pc + 4
+                    "00000000000100001000000100110011", -- $x2 <- $x1 + $x1 (should be skipped, causes a hazard)
+                    others => "00000000000000000000000000010011"
+                );
+
+                wait for 1 ps;
+
+                rst <= '1';
+                wait for CLOCK_PERIOD * 3;
+                wait until falling_edge(clk);
+
+                rst <= '0';
+
+                wait until (?? << signal .introductory_tb.uut.mem_wb_reg : mem_wb_reg_t >>.register_write_en) and << signal .introductory_tb.uut.mem_wb_reg : mem_wb_reg_t >>.register_write_addr = 0 for CLOCK_PERIOD * 10;
+                wait until falling_edge(clk);
+
+                check_equal(
+                    unsigned(reg_file_spy(1)),
+                    5,
+                    "Register mismatch for x1 (setup)"
+                );
+
+                check_equal(
+                    unsigned(reg_file_spy(2)),
+                    0,
+                    "Register mismatch for x2 (jump not taken or hazard)"
+                );
+
+                check_equal(
+                    unsigned(reg_file_spy(3)),
+                    RESET_VECTOR + 8,
+                    "Register mismatch for x3 (jump did not write to register or wrote bad value)"
+                );
+            end if;
+
+            if run("JALR works and writes to register") then
+                -- Same as BNE and JAL, but with the offset partially loaded into a register,
+                -- and the other half loaded from the immediate. Since we don't want to rely
+                -- on AUIPC being implemented, we'll do this by using a JR to jump forward by
+                -- a single instruction, then use the offset from there.
+                instr_mem_array <= (
+                    "00000000010100000000000010010011",  -- $x1 <-  5
+                    "00000000001000000000000100010011",  -- $x2 <-  2
+                    "00000000010000000000000111101111", -- $pc <- $pc + 8; $x3 <- $pc + 4
+                    "00000000010000011000000111100111", -- $pc <- $pc + $x3 + 4; $x3 <- $pc + 4
+                    "00000000000100001000000100110011", -- $x2 <- $x1 + $x1 (should be skipped, causes a hazard)
+                    "00000000000100001000001000110011", -- $x4 <- $x1 + $x1 (should not be skipped)
+                    others => "00000000000000000000000000010011"
+                );
+
+                wait for 1 ps;
+
+                rst <= '1';
+                wait for CLOCK_PERIOD * 3;
+                wait until falling_edge(clk);
+
+                rst <= '0';
+
+                wait until (?? << signal .introductory_tb.uut.mem_wb_reg : mem_wb_reg_t >>.register_write_en) and << signal .introductory_tb.uut.mem_wb_reg : mem_wb_reg_t >>.register_write_addr = 0 for CLOCK_PERIOD * 16;
+                wait until falling_edge(clk);
+
+                check_equal(
+                    unsigned(reg_file_spy(1)),
+                    5,
+                    "Register mismatch for x1 (setup)"
+                );
+
+                check_equal(
+                    unsigned(reg_file_spy(2)),
+                    2,
+                    "Register mismatch for x2 (jump not taken or hazard)"
+                );
+
+                check_equal(
+                    unsigned(reg_file_spy(3)),
+                    RESET_VECTOR + 16,
+                    "Register mismatch for x3 (jump did not write to register or wrote bad value)"
+                );
+
+                check_equal(
+                    unsigned(reg_file_spy(4)),
+                    10,
+                    "Register mismatch for x4 (jump target too far forward)"
+                );
             end if;
         end loop;
 
