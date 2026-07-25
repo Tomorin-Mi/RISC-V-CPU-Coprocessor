@@ -175,6 +175,81 @@ begin
                     "Register mismatch"
                 );
             end if;
+            
+            if run("Writes targeting x0 are not forwarded to operand 1") then
+                instr_mem_array <= (
+                    "00000000011100000000000000010011",  -- ADDI x0, x0, 7
+                    "00000000000100000000000100010011",  -- ADDI x2, x0, 1
+                    others => "00000000000000000000000000010011"
+                );
+
+                wait for 1 ps;
+
+                rst <= '1';
+                wait for CLOCK_PERIOD * 3;
+                wait until falling_edge(clk);
+
+                rst <= '0';
+
+                wait for CLOCK_PERIOD * 7;
+
+                check_equal(
+                    unsigned(reg_file_spy(2)),
+                    1,
+                    "x0 write was incorrectly forwarded to operand 1"
+                );
+            end if;
+
+            if run("Writes targeting x0 are not forwarded to operand 2") then
+                instr_mem_array <= (
+                    "00000000010100000000000010010011",  -- ADDI x1, x0, 5
+                    "00000000011100000000000000010011",  -- ADDI x0, x0, 7
+                    "00000000000000001000000100110011",  -- ADD x2, x1, x0
+                    others => "00000000000000000000000000010011"
+                );
+
+                wait for 1 ps;
+
+                rst <= '1';
+                wait for CLOCK_PERIOD * 3;
+                wait until falling_edge(clk);
+
+                rst <= '0';
+
+                wait for CLOCK_PERIOD * 8;
+
+                check_equal(
+                    unsigned(reg_file_spy(2)),
+                    5,
+                    "x0 write was incorrectly forwarded to operand 2"
+                );
+            end if;
+
+            if run("Writes targeting x0 do not trigger register file short circuit") then
+                instr_mem_array <= (
+                    "00000000011100000000000000010011",  -- ADDI x0, x0, 7
+                    "00000000000100000000000110010011",  -- ADDI x3, x0, 1
+                    "00000000001000000000001000010011",  -- ADDI x4, x0, 2
+                    "00000000000100000000000100010011",  -- ADDI x2, x0, 1
+                    others => "00000000000000000000000000010011"
+                );
+
+                wait for 1 ps;
+
+                rst <= '1';
+                wait for CLOCK_PERIOD * 3;
+                wait until falling_edge(clk);
+
+                rst <= '0';
+
+                wait for CLOCK_PERIOD * 9;
+
+                check_equal(
+                    unsigned(reg_file_spy(2)),
+                    1,
+                    "x0 write was incorrectly bypassed by the register file short circuit"
+                );
+            end if;
 
             if run("ADDI performs sign extension") then
                 instr_mem_array <= (
