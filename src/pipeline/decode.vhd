@@ -62,8 +62,8 @@ architecture behavioural of decode is
             variable source : std_logic_vector (src'length - 1 downto 0) := src;
         begin
             -- Helpfully this will also fail any VUnit tests that run this.
-            assert (source'length < dst_width)
-                report "sign_extend called with source less than destination"
+            assert (src'length < dst_width)
+                report "sign_extend called with source greater than destination"
                 severity error;
 
             if source'length = 1 then

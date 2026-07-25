@@ -32,7 +32,7 @@ begin
         end if;
     end process;
 
-    -- Avoids hazards from the use of the rising edge (rather then the falling one)
+    -- Avoids hazards from the use of the rising edge (rather than the falling one)
     -- above.
     register_a_short_circuit: process (register_a_addr, register_write_addr, register_write_en, register_write_data, regfile_arr) begin
         if (?? register_write_en) and register_a_addr = register_write_addr and register_a_addr /= 0 then

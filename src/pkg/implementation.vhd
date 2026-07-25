@@ -14,7 +14,7 @@ use work.riscv.all;
 
 package implementation is
     -- Register file type.
-    type regfile_arr_t is array (0 to X_REG_COUNT) of std_logic_vector (REGISTER_WIDTH - 1 downto 0);
+    type regfile_arr_t is array (0 to (X_REG_COUNT - 1)) of std_logic_vector (REGISTER_WIDTH - 1 downto 0);
 
     -- Reset vector - this is what the PC is set to on reset.
     constant RESET_VECTOR : std_logic_vector (REGISTER_WIDTH - 1 downto 0) := X"80000000";
@@ -56,7 +56,7 @@ package implementation is
     type if_id_reg_t is record
         valid : std_logic; -- For now this is not used - it will become relevant once the BRAMs are integrated.
         instruction : std_logic_vector (INSTRUCTION_WIDTH - 1 downto 0);
-        instruction_pc : std_logic_vector (INSTRUCTION_WIDTH - 1 downto 0);
+        instruction_pc : std_logic_vector (REGISTER_WIDTH - 1 downto 0);
     end record;
 
     type id_ex_reg_t is record
@@ -64,8 +64,8 @@ package implementation is
         opcode_type : insfam_t;
         operand_1 : std_logic_vector (REGISTER_WIDTH - 1 downto 0);
         operand_2 : std_logic_vector (REGISTER_WIDTH - 1 downto 0);
-        operand_1_addr : natural range 0 to X_REG_COUNT - 1;
-        operand_2_addr : natural range 0 to X_REG_COUNT - 1;
+        operand_1_addr : natural range 0 to (X_REG_COUNT - 1);
+        operand_2_addr : natural range 0 to (X_REG_COUNT - 1);
         register_write_en : std_logic;
         alu_op : funct3_t;
         alu_sub_op : funct7_t;
