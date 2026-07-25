@@ -35,7 +35,7 @@ begin
     -- Avoids hazards from the use of the rising edge (rather then the falling one)
     -- above.
     register_a_short_circuit: process (register_a_addr, register_write_addr, register_write_en, register_write_data, regfile_arr) begin
-        if (?? register_write_en) and register_a_addr = register_write_addr then
+        if (?? register_write_en) and register_a_addr = register_write_addr and register_a_addr /= 0 then
             register_a_data <= register_write_data;
         else
             register_a_data <= regfile_arr(register_a_addr);
@@ -43,7 +43,7 @@ begin
     end process;
 
     register_b_short_circuit: process (register_b_addr, register_write_addr, register_write_en, register_write_data, regfile_arr) begin
-        if (?? register_write_en) and register_b_addr = register_write_addr then
+        if (?? register_write_en) and register_b_addr = register_write_addr and register_b_addr /= 0 then
             register_b_data <= register_write_data;
         else
             register_b_data <= regfile_arr(register_b_addr);

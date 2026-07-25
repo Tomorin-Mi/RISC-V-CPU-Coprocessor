@@ -18,6 +18,15 @@ package implementation is
 
     -- Reset vector - this is what the PC is set to on reset.
     constant RESET_VECTOR : std_logic_vector (REGISTER_WIDTH - 1 downto 0) := X"80000000";
+    constant IO_BASE : std_logic_vector (REGISTER_WIDTH - 1 downto 0) := X"00004000";
+
+    -- IO registers
+    constant IO_SEGOUT_LO : std_logic_vector(REGISTER_WIDTH - 1 downto 0) := X"00004001";
+    constant IO_SEGOUT_HI : std_logic_vector(REGISTER_WIDTH - 1 downto 0) := X"00004002";
+    constant IO_SEGOUT_LED_LO : std_logic_vector(REGISTER_WIDTH - 1 downto 0) := X"00004003";
+    constant IO_SEGOUT_LED_HI : std_logic_vector(REGISTER_WIDTH - 1 downto 0) := X"00004004";
+    constant IO_SEGOUT_SW_LO : std_logic_vector(REGISTER_WIDTH - 1 downto 0) := X"00004005";
+    constant IO_SEGOUT_SW_HI : std_logic_vector(REGISTER_WIDTH - 1 downto 0) := X"00004006";
 
     -- Instruction array.
     type instructions_t is array (natural range <>) of std_logic_vector(31 downto 0);
@@ -37,12 +46,11 @@ package implementation is
         MEM
     );
 
-    -- Enum for the EX stage to communicate to the top level module how the PC should be handled.
-    type pc_mut_type is (
-        INCREMENT,  -- Normal behaviour: PC <- PC + 4
-        SET,        -- Jumping
-        ADD         -- ADDIU and branching
+    type branch_vector_t is (
+        ABSOLUTE,
+        RELATIVE
     );
+
 
     -- Pipeline registers.
     type if_id_reg_t is record
@@ -63,6 +71,7 @@ package implementation is
         alu_sub_op : funct7_t;
         register_write_addr : natural range 0 to (X_REG_COUNT - 1);
         register_write_src : writeback_source_t;
+        instr_pc : std_logic_vector (REGISTER_WIDTH - 1 downto 0);
     end record;
 
     type ex_mem_reg_t is record

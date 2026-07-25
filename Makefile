@@ -57,5 +57,5 @@ build:
 	@exit 1
 
 clean:
-	@echo "This functionality is not yet implemented."
-	@exit 1
+	@echo "Cleaning VUnit files..."
+	rm -rf vunit_out

@@ -35,7 +35,18 @@ entity decode is
         alu_op : out funct3_t;
         alu_sub_op : out funct7_t;
         register_write_addr : out natural range 0 to (X_REG_COUNT - 1);
-        register_write_src : out writeback_source_t
+        register_write_src : out writeback_source_t;
+
+        -- Branch/jump specific stuff. This needs to route back to the fetch unit, invalidating
+        -- valid_in on the next cycle and causing it to re-fetch whatever it will retrieve this
+        -- cycle.
+        branch_comparator_operand_1_override : in std_logic;
+        branch_comparator_operand_1_override_val : in std_logic_vector (REGISTER_WIDTH - 1 downto 0);
+        branch_comparator_operand_2_override : in std_logic;
+        branch_comparator_operand_2_override_val : in std_logic_vector (REGISTER_WIDTH - 1 downto 0);
+        take_branch : out boolean;
+        branch_vector : out std_logic_vector (REGISTER_WIDTH - 1 downto 0);
+        branch_vector_abs : out branch_vector_t
     );
 end decode;
 
@@ -47,24 +58,32 @@ architecture behavioural of decode is
             dst_width : integer
             ) return std_logic_vector is
             variable extended : std_logic_vector (dst_width - 1 downto 0) := (others => '0');
+            -- Avoids an annoying GHDL error regarding the ambiguous direction of src.
+            variable source : std_logic_vector (src'length - 1 downto 0) := src;
         begin
             -- Helpfully this will also fail any VUnit tests that run this.
-            assert (src'length < dst_width)
+            assert (source'length < dst_width)
                 report "sign_extend called with source less than destination"
                 severity error;
 
-            if src'length = 1 then
-                extended := (others => src(0));
+            if source'length = 1 then
+                extended := (others => source(0));
             else
-                extended(src'length - 2 downto 0) := src(src'high - 1 downto src'low);
+                extended(source'length - 2 downto 0) := source(source'high - 1 downto source'low);
 
-                for i in 0 to extended'length - src'length loop
-                    extended(extended'length - 1 - i) := src(src'high);
+                for i in 0 to extended'length - source'length loop
+                    extended(extended'length - 1 - i) := source(source'high);
                 end loop;
             end if;
 
             return extended;
         end function;
+
+        signal bc_effective_operand_1 : std_logic_vector (REGISTER_WIDTH - 1 downto 0);
+        signal bc_effective_operand_2 : std_logic_vector (REGISTER_WIDTH - 1 downto 0);
+
+        -- This has to be gated on the validity of what we just fetched.
+        signal branch_cond : boolean := false;
 begin
     -- Most of these are combinational. We always drive the outputs, since an invalid input
     -- will drive the valid signal low, which will also cause later stages to NOP/not be
@@ -75,12 +94,48 @@ begin
     register_file_reg_a_idx <= to_integer(unsigned(get_rs1(instr)));
     register_file_reg_b_idx <= to_integer(unsigned(get_rs2(instr)));
     operand_1 <= register_file_reg_a_data;
+    -- Since this is always a register for branch instructions, we will
+    -- assume this to be the case unless we're processing an I-type
+    -- instruction that overrides it.
     operand_1_addr <= to_integer(unsigned(get_rs1(instr)));
     operand_2_addr <= to_integer(unsigned(get_rs2(instr)));
     register_write_addr <= to_integer(unsigned(get_rd(instr)));
+    take_branch <= branch_cond and (?? valid_in);
+    branch_vector_abs <= ABSOLUTE when get_opcode(instr) = OP_JALR else RELATIVE;
+
+    process (
+        branch_comparator_operand_1_override,
+        branch_comparator_operand_1_override_val,
+        operand_1,
+        branch_comparator_operand_2_override,
+        branch_comparator_operand_2_override_val,
+        operand_2
+    ) begin
+        if (?? branch_comparator_operand_1_override) then
+            bc_effective_operand_1 <= branch_comparator_operand_1_override_val;
+        else
+            bc_effective_operand_1 <= operand_1;
+        end if;
+
+        if (?? branch_comparator_operand_2_override) then
+            bc_effective_operand_2 <= branch_comparator_operand_2_override_val;
+        else
+            bc_effective_operand_2 <= operand_2;
+        end if;
+    end process;
+
     
     -- Now the big Opcode switch that determines operations.
-    process (rst, instr, register_file_reg_b_data, valid_in) begin
+    process (
+        rst,
+        instr,
+        register_file_reg_b_data,
+        alu_op,
+        valid_in,
+        bc_effective_operand_1,
+        bc_effective_operand_2
+    )
+    begin
         register_write_en <= '0';
 
         case get_opcode(instr) is
@@ -90,21 +145,42 @@ begin
                 operand_2 <= register_file_reg_b_data;
                 opcode_type <= R;
                 register_write_src <= ALU;
+                branch_cond <= false;
             when OP_IMM =>
                 register_write_en <= '1';
                 operand_2 <= sign_extend(get_imm12(instr), REGISTER_WIDTH);
                 opcode_type <= I;
                 register_write_src <= ALU;
+                branch_cond <= false;
             when OP_BRANCH =>
-                -- TODO
-                assert false
-                    report "Encountered unimplemented opcode " & to_string(get_opcode(instr))
-                    severity failure;
-
+                -- Load the branch comparator and compute the vector, which is highly
+                -- fragmented.
                 opcode_type <= B;
                 register_write_en <= '0';
                 -- Nothing actually gets written here.
                 register_write_src <= ALU;
+                operand_2 <= register_file_reg_b_data;
+
+                case alu_op is
+                    when B_BEQ =>
+                        branch_cond <= bc_effective_operand_1 = bc_effective_operand_2;
+                    when B_BNE =>
+                        branch_cond <= bc_effective_operand_1 /= bc_effective_operand_2;
+                    when B_BLT =>
+                        branch_cond <= signed(bc_effective_operand_1) < signed(bc_effective_operand_2);
+                    when B_BLTU =>
+                        branch_cond <= unsigned(bc_effective_operand_1) < unsigned(bc_effective_operand_2);
+                    when B_BGE =>
+                        branch_cond <= signed(bc_effective_operand_1) >= signed(bc_effective_operand_2);
+                    when B_BGEU =>
+                        branch_cond <= unsigned(bc_effective_operand_1) >= unsigned(bc_effective_operand_2);
+                    when others =>
+                        report "Encountered unknown branch operator " & to_string(alu_op) severity error;
+                end case;
+                
+                -- TODO if take_branch is true and the branch vector is not aligned to a 4-byte boundary,
+                --      an exception should be raised (for now, crash a simulation).
+                branch_vector <= sign_extend(get_immb(instr), REGISTER_WIDTH);
             when OP_LOAD =>
                 -- TODO
                 assert false
@@ -113,15 +189,54 @@ begin
                 opcode_type <= I;
                 register_write_src <= MEM;
                 register_write_en <= '1';
-            when OP_JUMP =>
+                branch_cond <= false;
+            when OP_STORE =>
                 -- TODO
+                branch_cond <= false;
                 assert false
                     report "Encountered unimplemented opcode " & to_string(get_opcode(instr))
                     severity failure;
-                null;
+            when OP_JAL =>
                 opcode_type <= J;
+
+                register_write_src <= ALU;
+                register_write_en <= '1';
+                operand_2 <= (others => '0');
+
+                branch_cond <= true;
+                -- TODO if the branch vector is not aligned to a 4-byte boundary,
+                --      an exception should be raised (for now, crash a simulation).
+                branch_vector <= sign_extend(get_immj(instr), REGISTER_WIDTH);
+            when OP_JALR =>
+                opcode_type <= J;
+
+                register_write_src <= ALU;
+                register_write_en <= '1';
+                operand_2 <= (others => '0');
+
+                branch_cond <= true;
+                -- TODO if the branch vector is not aligned to a 4-byte boundary,
+                --      an exception should be raised (for now, crash a simulation).
+                branch_vector <= std_logic_vector(signed(bc_effective_operand_1) + signed(sign_extend(get_imm12(instr) & "0", REGISTER_WIDTH)));
+            when OP_FENCE =>
+                -- This doesn't do anything. Ordinarily, it would stall this hart (core) until
+                -- any memory alterations were visible to other harts from the perspective of
+                -- any subsequent instructions. This doesn't matter here, since there are no
+                -- other harts aside from (technically) the co-processor, which is signalled
+                -- in the same stage as memory stores.
+                branch_cond <= false;
+                register_write_en <= '0';
+                opcode_type <= S;
+            when OP_SYSTEM =>
+                -- In our light implementation, we don't provide ECALL or EBREAK, so we'll stub
+                -- these. Eventually we will by allowing EBREAK to halt the processor as a breakpoint,
+                -- but we will likely leave ECALL as a nop. C compilers should 
+                branch_cond <= false;
+                register_write_en <= '0';
+                opcode_type <= S;
             when others =>
                 -- TODO
+                branch_cond <= false;
                 assert rst = '1' or valid_in = '0'
                     report "Encountered unimplemented opcode " & to_string(get_opcode(instr))
                     severity failure;

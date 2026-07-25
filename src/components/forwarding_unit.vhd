@@ -1,6 +1,9 @@
 -- Forwarding unit.
 --  - Written by z5488646 for the UNSW COMP3211 Design Project, 2026 T2.
 
+-- This is the forwarding unit for the EX stage. The ID stage has a separate one
+-- for branch comparisons.
+
 library ieee;
 use ieee.std_logic_1164.all;
 
@@ -12,7 +15,8 @@ entity forwarding_unit is
         mem_register_write_addr : in natural range 0 to X_REG_COUNT - 1;
         mem_register_alu_write_val : in std_logic_vector (REGISTER_WIDTH - 1 downto 0);
         -- This one is the odd one out - it comes from the combinational output of memory,
-        -- not the ex/mem interstage register.
+        -- not the ex/mem interstage register, which fixes hazards caused by loads
+        -- immediately followed by ALU operations.
         mem_register_mem_write_val : in std_logic_vector (REGISTER_WIDTH - 1 downto 0);
         mem_register_write_en : in std_logic;
         mem_register_write_src : in writeback_source_t;
@@ -61,14 +65,14 @@ begin
         wb_register_mem_write_val,
         ex_operand_1_addr
     ) begin
-        if (?? mem_valid) and (?? operand_1_relevant) and (?? mem_register_write_en) and mem_register_write_addr = ex_operand_1_addr then
+        if (?? mem_valid) and (?? operand_1_relevant) and (?? mem_register_write_en) and mem_register_write_addr = ex_operand_1_addr and mem_register_write_addr /= 0 then
             operand_1_hazard <= '1';
             if mem_register_write_src = ALU then
                 operand_1_override_val <= mem_register_alu_write_val;
             else
                 operand_1_override_val <= mem_register_mem_write_val;
             end if;
-        elsif (?? wb_valid) and (?? operand_1_relevant) and (?? wb_register_write_en) and wb_register_write_addr = ex_operand_1_addr then
+        elsif (?? wb_valid) and (?? operand_1_relevant) and (?? wb_register_write_en) and wb_register_write_addr = ex_operand_1_addr and wb_register_write_addr /= 0 then
             operand_1_hazard <= '1';
             if wb_register_write_src = ALU then
                 operand_1_override_val <= wb_register_alu_write_val;
@@ -81,31 +85,41 @@ begin
         end if;
     end process;
     
-    -- Operand 2 is meaningless for I, S, and U instructions. Luckily, the load instructions
-    -- are I type, so we don't need to switch the input based on whether we're loading or not.
+    -- Operand 2 is meaningless for I, J, and U instructions.
     operand_2_relevant <= '1' when ex_insn_type /= J and ex_insn_type /= U and ex_insn_type /= I else '0';
     process (
         mem_valid,
         operand_2_relevant,
         mem_register_write_en,
         mem_register_write_addr,
+        mem_register_write_src,
         mem_register_alu_write_val,
+        mem_register_mem_write_val,
         wb_valid,
         wb_register_write_en,
         wb_register_write_addr,
+        wb_register_write_src,
         wb_register_alu_write_val,
+        wb_register_mem_write_val,
         ex_operand_2_addr
     ) begin
-        if (?? mem_valid) and (?? operand_2_relevant) and (?? mem_register_write_en) and mem_register_write_addr = ex_operand_2_addr then
+        if (?? mem_valid) and (?? operand_2_relevant) and (?? mem_register_write_en) and mem_register_write_addr = ex_operand_2_addr and mem_register_write_addr /= 0 then
             operand_2_hazard <= '1';
-            operand_2_override_val <= mem_register_alu_write_val;
-        elsif (?? wb_valid) and (?? operand_2_relevant) and (?? wb_register_write_en) and wb_register_write_addr = ex_operand_2_addr then
+            if mem_register_write_src = ALU then
+                operand_2_override_val <= mem_register_alu_write_val;
+            else
+                operand_2_override_val <= mem_register_mem_write_val;
+            end if;
+        elsif (?? wb_valid) and (?? operand_2_relevant) and (?? wb_register_write_en) and wb_register_write_addr = ex_operand_2_addr and wb_register_write_addr /= 0 then
             operand_2_hazard <= '1';
-            operand_2_override_val <= wb_register_alu_write_val;
+            if wb_register_write_src = ALU then
+                operand_2_override_val <= wb_register_alu_write_val;
+            else
+                operand_2_override_val <= wb_register_mem_write_val;
+            end if;
         else
             operand_2_hazard <= '0';
             operand_2_override_val <= (others => '0');
         end if;
     end process;
-
 end architecture;

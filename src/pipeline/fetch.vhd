@@ -9,6 +9,8 @@
 -- at index 0, 0x80000004 returns the instruction at index 1, etc. The way of doing that
 -- is just masking the MSB, hence a fetch at 0x00000000 will return the same instruction
 -- as a fetch at 0x80000000.
+
+-- NOTE: This does not handle endian conversions, which will need to be done
 library ieee;
 use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;
