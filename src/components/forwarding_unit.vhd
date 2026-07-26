@@ -29,11 +29,14 @@ entity forwarding_unit is
         wb_valid : in std_logic;
         ex_operand_1_addr : in natural range 0 to X_REG_COUNT - 1;
         ex_operand_2_addr : in natural range 0 to X_REG_COUNT - 1;
+        mem_write_addr : in natural range 0 to X_REG_COUNT - 1;
         ex_insn_type : in insfam_t;
         operand_1_hazard : out std_logic;
         operand_2_hazard : out std_logic;
+        mem_write_hazard : out std_logic;
         operand_1_override_val : out std_logic_vector (REGISTER_WIDTH - 1 downto 0);
-        operand_2_override_val : out std_logic_vector (REGISTER_WIDTH - 1 downto 0)
+        operand_2_override_val : out std_logic_vector (REGISTER_WIDTH - 1 downto 0);
+        mem_write_hazard_override_val : out std_logic_vector (REGISTER_WIDTH - 1 downto 0)
     );
 end forwarding_unit;
 
@@ -42,6 +45,7 @@ architecture rtl of forwarding_unit is
     -- we reuse the operand slots for immediates for some instructions.
     signal operand_1_relevant : std_logic;
     signal operand_2_relevant : std_logic;
+    signal mem_write_val_relevant : std_logic;
 begin
     -- For each operand, if it is present in the EX/MEM register, then override its value, else if
     -- it is present in the MEM/WB register, override its value, else ignore it.
@@ -120,6 +124,43 @@ begin
         else
             operand_2_hazard <= '0';
             operand_2_override_val <= (others => '0');
+        end if;
+    end process;
+
+    mem_write_val_relevant <= '1' when ex_insn_type = S else '0';
+    process (
+        mem_valid,
+        mem_register_write_en,
+        mem_register_write_addr,
+        mem_register_write_src,
+        mem_register_alu_write_val,
+        mem_register_mem_write_val,
+        wb_valid,
+        wb_register_write_en,
+        wb_register_write_addr,
+        wb_register_write_src,
+        wb_register_alu_write_val,
+        wb_register_mem_write_val,
+        mem_write_val_relevant,
+        mem_write_addr
+    ) begin
+        if (?? mem_valid) and (?? mem_write_val_relevant) and (?? mem_register_write_en) and mem_register_write_addr = mem_write_addr and mem_register_write_addr /= 0 then
+            mem_write_hazard <= '1';
+            if mem_register_write_src = ALU then
+                mem_write_hazard_override_val <= mem_register_alu_write_val;
+            else
+                mem_write_hazard_override_val <= mem_register_mem_write_val;
+            end if;
+        elsif (?? wb_valid) and (?? mem_write_val_relevant) and (?? wb_register_write_en) and wb_register_write_addr = mem_write_addr and wb_register_write_addr /= 0 then
+            mem_write_hazard <= '1';
+            if wb_register_write_src = ALU then
+                mem_write_hazard_override_val <= wb_register_alu_write_val;
+            else
+                mem_write_hazard_override_val <= wb_register_mem_write_val;
+            end if;
+        else
+            mem_write_hazard <= '0';
+            mem_write_hazard_override_val <= (others => '0');
         end if;
     end process;
 end architecture;

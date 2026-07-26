@@ -14,7 +14,13 @@ entity core is
         rst : in std_logic;
         instr_mem_addr : out std_logic_vector (REGISTER_WIDTH - 1 downto 0);
         instr_mem_data : in std_logic_vector (INSTRUCTION_WIDTH - 1 downto 0);
-        instr_mem_valid : in std_logic
+        instr_mem_valid : in std_logic;
+        data_mem_addr : out std_logic_vector (REGISTER_WIDTH - 1 downto 0);
+        data_mem_data : in std_logic_vector (REGISTER_WIDTH - 1 downto 0);
+        data_mem_valid : in std_logic;
+        data_mem_write_en : out std_logic;
+        data_mem_write_data : out std_logic_vector (REGISTER_WIDTH - 1 downto 0);
+        data_mem_write_width : out natural range 1 to 4
     );
 end core;
 
@@ -47,10 +53,13 @@ architecture behavioural of core is
     -- values in the ID/EX interstage register.
     signal effective_operand_1     : std_logic_vector (REGISTER_WIDTH - 1 downto 0);
     signal effective_operand_2     : std_logic_vector (REGISTER_WIDTH - 1 downto 0);
+    signal effective_mem_write     : std_logic_vector (REGISTER_WIDTH - 1 downto 0);
     signal operand_1_override_val  : std_logic_vector (REGISTER_WIDTH - 1 downto 0);
     signal operand_2_override_val  : std_logic_vector (REGISTER_WIDTH - 1 downto 0);
+    signal mem_write_override_val  : std_logic_vector (REGISTER_WIDTH - 1 downto 0);
     signal operand_1_hazard        : std_logic;
     signal operand_2_hazard        : std_logic;
+    signal mem_write_hazard        : std_logic;
 
     -- The decode stage gets its own forwarding unit, and has a stall signal.
     signal operand_1_branch_hazard              : std_logic;
@@ -103,11 +112,14 @@ architecture behavioural of core is
             wb_valid : in std_logic;
             ex_operand_1_addr : in natural range 0 to X_REG_COUNT - 1;
             ex_operand_2_addr : in natural range 0 to X_REG_COUNT - 1;
+            mem_write_addr : in natural range 0 to X_REG_COUNT - 1;
             ex_insn_type : in insfam_t;
             operand_1_hazard : out std_logic;
             operand_2_hazard : out std_logic;
+            mem_write_hazard : out std_logic;
             operand_1_override_val : out std_logic_vector (REGISTER_WIDTH - 1 downto 0);
-            operand_2_override_val : out std_logic_vector (REGISTER_WIDTH - 1 downto 0)
+            operand_2_override_val : out std_logic_vector (REGISTER_WIDTH - 1 downto 0);
+            mem_write_hazard_override_val : out std_logic_vector (REGISTER_WIDTH - 1 downto 0)
         );
     end component;
 
@@ -171,6 +183,11 @@ architecture behavioural of core is
             alu_sub_op : out funct7_t;
             register_write_addr : out natural range 0 to (X_REG_COUNT - 1);
             register_write_src : out writeback_source_t;
+            memory_write_en : out std_logic;
+            memory_op_width : out memory_op_width_t;
+            memory_read_unsigned : out std_logic;
+            memory_write_data : out std_logic_vector (REGISTER_WIDTH - 1 downto 0);
+            memory_write_data_addr : out natural range 0 to X_REG_COUNT - 1;
             branch_comparator_operand_1_override : in std_logic;
             branch_comparator_operand_1_override_val : in std_logic_vector (REGISTER_WIDTH - 1 downto 0);
             branch_comparator_operand_2_override : in std_logic;
@@ -184,38 +201,51 @@ architecture behavioural of core is
     component execute is
         port (
             rst : in std_logic;
-            valid_in: in std_logic;
-            instr_type: in insfam_t;
-            operand_1: in std_logic_vector(REGISTER_WIDTH - 1 downto 0);
-            operand_2: in std_logic_vector(REGISTER_WIDTH - 1 downto 0);
+            valid_in : in std_logic;
+            instr_type : in insfam_t;
+            operand_1 : in std_logic_vector(REGISTER_WIDTH - 1 downto 0);
+            operand_2 : in std_logic_vector(REGISTER_WIDTH - 1 downto 0);
             pc : in std_logic_vector(REGISTER_WIDTH - 1 downto 0);
-            alu_op: in funct3_t;
+            alu_op : in funct3_t;
             alu_sub_op : in funct7_t;
             register_write_en_in : in std_logic;
             register_write_addr_in : in natural range 0 to (X_REG_COUNT - 1);
             register_write_src_in : in writeback_source_t;
+            memory_write_en_in : in std_logic;
+            memory_op_width_in : in memory_op_width_t;
+            memory_read_unsigned_in : in std_logic;
+            memory_write_data_in : in std_logic_vector (REGISTER_WIDTH - 1 downto 0);
             valid : out std_logic;
             register_write_value : out std_logic_vector(REGISTER_WIDTH - 1 downto 0);
             register_write_en : out std_logic;
             register_write_addr : out natural range 0 to (X_REG_COUNT - 1);
-            register_write_src : out writeback_source_t
+            register_write_src : out writeback_source_t;
+            memory_write_en : out std_logic;
+            memory_op_width : out memory_op_width_t;
+            memory_read_unsigned : out std_logic;
+            memory_write_data : out std_logic_vector (REGISTER_WIDTH - 1 downto 0)
         );
     end component;
 
     component memory is
         port (
-            clk : in std_logic;
-            rst : in std_logic;
             valid_in : std_logic;
             register_write_value_in : in std_logic_vector (REGISTER_WIDTH - 1 downto 0);
             register_write_src_in : in writeback_source_t;
             register_write_en_in : in std_logic;
             register_write_addr_in : in natural range 0 to X_REG_COUNT - 1;
+            data_mem_addr : out std_logic_vector (REGISTER_WIDTH - 1 downto 0);
+            data_mem_data : in std_logic_vector (REGISTER_WIDTH - 1 downto 0);
+            data_mem_valid : in std_logic;
+            data_mem_write_en : out std_logic;
+            data_mem_write_data : out std_logic_vector(REGISTER_WIDTH - 1 downto 0);
+            data_mem_write_width : out natural range 1 to 4;
             memory_addr : in std_logic_vector (REGISTER_WIDTH - 1 downto 0);
             memory_write_data : in std_logic_vector (REGISTER_WIDTH - 1 downto 0);
             memory_operation_width : in memory_op_width_t;
             memory_write_en : in std_logic;
             memory_read_result : out std_logic_vector (REGISTER_WIDTH - 1 downto 0);
+            memory_read_unsigned : in std_logic;
             -- Potentially meaningless value passed in from EX.
             register_write_value : out std_logic_vector (REGISTER_WIDTH - 1 downto 0);
             register_write_src : out writeback_source_t;
@@ -294,11 +324,14 @@ begin
         wb_valid => mem_wb_reg.valid,
         ex_operand_1_addr => id_ex_reg.operand_1_addr,
         ex_operand_2_addr => id_ex_reg.operand_2_addr,
+        mem_write_addr => id_ex_reg.mem_write_addr,
         ex_insn_type => id_ex_reg.opcode_type,
         operand_1_hazard => operand_1_hazard,
         operand_2_hazard => operand_2_hazard,
+        mem_write_hazard => mem_write_hazard,
         operand_1_override_val => operand_1_override_val,
-        operand_2_override_val => operand_2_override_val
+        operand_2_override_val => operand_2_override_val,
+        mem_write_hazard_override_val => mem_write_override_val
     );
 
     branch_forwarding_unit_inst: branch_forwarding_unit port map (
@@ -343,6 +376,14 @@ begin
         end if;
     end process;
 
+    mem_write_mux: process (mem_write_hazard, id_ex_reg.memory_write_data, mem_write_override_val) begin
+        if ?? mem_write_hazard then
+            effective_mem_write <= mem_write_override_val;
+        else
+            effective_mem_write <= id_ex_reg.memory_write_data;
+        end if;
+    end process;
+
     fetch_inst: fetch port map (
         pc => pc,
         instr_mem_data_bus => instr_mem_data,
@@ -364,7 +405,7 @@ begin
     fetch_clock: process (rst, clk, if_id_out) begin
         if rst = '1' then
             if_id_reg.valid <= '0';
-        elsif rising_edge(clk) then
+        elsif rising_edge(clk) and not (?? branch_stall) then
             if_id_reg <= if_id_out;
         end if;
     end process;
@@ -388,6 +429,11 @@ begin
         alu_sub_op => id_ex_out.alu_sub_op,
         register_write_addr => id_ex_out.register_write_addr,
         register_write_src => id_ex_out.register_write_src,
+        memory_write_en => id_ex_out.memory_write_en,
+        memory_op_width => id_ex_out.memory_op_width,
+        memory_read_unsigned => id_ex_out.memory_read_unsigned,
+        memory_write_data => id_ex_out.memory_write_data,
+        memory_write_data_addr => id_ex_out.mem_write_addr,
         branch_comparator_operand_1_override => operand_1_branch_hazard,
         branch_comparator_operand_1_override_val => operand_1_branch_hazard_override_val,
         branch_comparator_operand_2_override => operand_2_branch_hazard,
@@ -429,11 +475,19 @@ begin
         register_write_en_in => id_ex_reg.register_write_en,
         register_write_addr_in => id_ex_reg.register_write_addr,
         register_write_src_in => id_ex_reg.register_write_src,
+        memory_write_en_in => id_ex_reg.memory_write_en,
+        memory_op_width_in => id_ex_reg.memory_op_width,
+        memory_read_unsigned_in => id_ex_reg.memory_read_unsigned,
+        memory_write_data_in => effective_mem_write,
         valid => ex_mem_out.valid,
         register_write_value => ex_mem_out.register_write_value,
         register_write_en => ex_mem_out.register_write_en,
         register_write_addr => ex_mem_out.register_write_addr,
-        register_write_src => ex_mem_out.register_write_src
+        register_write_src => ex_mem_out.register_write_src,
+        memory_write_en => ex_mem_out.memory_write_en,
+        memory_op_width => ex_mem_out.memory_op_width,
+        memory_read_unsigned => ex_mem_out.memory_read_unsigned,
+        memory_write_data => ex_mem_out.memory_write_data
     );
 
     execute_clock: process (rst, clk, ex_mem_out) begin
@@ -445,18 +499,23 @@ begin
     end process;
 
     memory_inst: memory port map (
-        clk => clk,
-        rst => rst,
         valid_in => ex_mem_reg.valid,
         register_write_value_in => ex_mem_reg.register_write_value,
         register_write_src_in => ex_mem_reg.register_write_src,
         register_write_en_in => ex_mem_reg.register_write_en,
         register_write_addr_in => ex_mem_reg.register_write_addr,
-        memory_addr => (others => '0'),
-        memory_write_data => (others => '0'),
-        memory_operation_width => BYTE,
-        memory_write_en => '0',
+        data_mem_addr => data_mem_addr,
+        data_mem_data => data_mem_data,
+        data_mem_valid => data_mem_valid,
+        data_mem_write_en => data_mem_write_en,
+        data_mem_write_data => data_mem_write_data,
+        data_mem_write_width => data_mem_write_width,
+        memory_addr => ex_mem_reg.register_write_value,
+        memory_write_data => ex_mem_reg.memory_write_data,
+        memory_operation_width => ex_mem_reg.memory_op_width,
+        memory_write_en => ex_mem_reg.memory_write_en,
         memory_read_result => mem_wb_out.memory_write_value,
+        memory_read_unsigned => ex_mem_reg.memory_read_unsigned,
         register_write_value => mem_wb_out.register_write_value,
         register_write_src => mem_wb_out.register_write_src,
         register_write_en => mem_wb_out.register_write_en,

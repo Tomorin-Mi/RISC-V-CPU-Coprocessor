@@ -47,7 +47,13 @@ architecture tb of introductory_tb is
             rst : in std_logic;
             instr_mem_addr : out std_logic_vector (REGISTER_WIDTH - 1 downto 0);
             instr_mem_data : in std_logic_vector (INSTRUCTION_WIDTH - 1 downto 0);
-            instr_mem_valid : in std_logic
+            instr_mem_valid : in std_logic;
+            data_mem_addr : out std_logic_vector (REGISTER_WIDTH - 1 downto 0);
+            data_mem_data : in std_logic_vector (REGISTER_WIDTH - 1 downto 0);
+            data_mem_valid : in std_logic;
+            data_mem_write_en : out std_logic;
+            data_mem_write_data : out std_logic_vector (REGISTER_WIDTH - 1 downto 0);
+            data_mem_write_width : out natural range 1 to 4
         );
     end component;
 
@@ -59,8 +65,22 @@ architecture tb of introductory_tb is
     signal imem_data : std_logic_vector (INSTRUCTION_WIDTH - 1 downto 0);
     signal imem_valid : std_logic;
 
-    type mem_array is array (0 to 63) of std_logic_vector(31 downto 0);
-    signal instr_mem_array : mem_array;
+    signal dmem_addr : std_logic_vector (REGISTER_WIDTH - 1 downto 0);
+    signal dmem_data : std_logic_vector (REGISTER_WIDTH - 1 downto 0);
+    signal dmem_valid : std_logic;
+    signal dmem_write_en : std_logic;
+    signal dmem_write_data : std_logic_vector (REGISTER_WIDTH - 1 downto 0);
+    signal dmem_write_width : natural range 1 to 4;
+
+    -- Units of instructions
+    constant INSTR_MEMORY_SIZE : natural := 64;
+    -- Units of bytes
+    constant DATA_MEMORY_SIZE : natural := 256;
+
+    type imem_array_t is array (0 to INSTR_MEMORY_SIZE - 1) of std_logic_vector(31 downto 0);
+    type dmem_array_t is array (0 to DATA_MEMORY_SIZE - 1) of std_logic_vector(7 downto 0);
+    signal instr_mem_array : imem_array_t;
+    signal data_mem_array  : dmem_array_t := (others => (others => '0'));
 
     signal reg_file_spy : regfile_arr_t;
 begin
@@ -71,10 +91,10 @@ begin
         end loop;
     end process;
 
-    mem_proc: process (imem_addr, instr_mem_array)
+    imem_proc: process (imem_addr, instr_mem_array)
         variable valid : std_logic := '0';
     begin
-        valid := '1' when (0 <= unsigned(imem_addr(REGISTER_WIDTH - 2 downto 2)) and unsigned(imem_addr(REGISTER_WIDTH - 2 downto 2)) <= 63) else '0';
+        valid := '1' when (0 <= unsigned(imem_addr(REGISTER_WIDTH - 2 downto 2)) and unsigned(imem_addr(REGISTER_WIDTH - 2 downto 2)) <= (INSTR_MEMORY_SIZE - 1)) else '0';
         -- imem_data <= emu_mem.get_memory((others => '0'));
         imem_valid <= valid;
 
@@ -85,12 +105,59 @@ begin
         end if;
     end process;
 
+    dmem_proc: process (clk, rst, dmem_addr, dmem_write_en, dmem_write_data)
+        variable valid : boolean;
+        variable aligned : boolean;
+    begin
+        valid := 0 <= unsigned(dmem_addr(REGISTER_WIDTH - 5 downto 0)) and unsigned(dmem_addr(REGISTER_WIDTH - 5 downto 0)) <= (DATA_MEMORY_SIZE - 1);
+        
+        -- Alignment check. Since we're taking that in as a natural number, we can helpfully
+        -- just use it as a bit mask.
+        aligned := (dmem_write_width = 1) or (dmem_write_width = 2 and dmem_addr(0) = '0') or (dmem_write_width = 4 and dmem_addr(1 downto 0) = "00");
+
+        if valid then
+            dmem_data(31 downto 24) <= data_mem_array(to_integer(unsigned(dmem_addr(REGISTER_WIDTH - 5 downto 0)) + 0));
+            dmem_data(23 downto 16) <= data_mem_array(to_integer(unsigned(dmem_addr(REGISTER_WIDTH - 5 downto 0)) + 1));
+            dmem_data(15 downto 8) <= data_mem_array(to_integer(unsigned(dmem_addr(REGISTER_WIDTH - 5 downto 0)) + 2));
+            dmem_data(7 downto 0) <= data_mem_array(to_integer(unsigned(dmem_addr(REGISTER_WIDTH - 5 downto 0)) + 3));
+            dmem_valid <= '1';
+        else
+            dmem_data <= (others => '0');
+            dmem_valid <= '0';
+        end if;
+
+        if rst = '1' then
+            data_mem_array <= (others => (others => '0'));
+        elsif rising_edge(clk) and dmem_write_en = '1' and aligned then
+            case dmem_write_width is
+                when 4 =>
+                    data_mem_array(to_integer(unsigned(dmem_addr(REGISTER_WIDTH - 5 downto 0)) + 0)) <= dmem_write_data(31 downto 24);
+                    data_mem_array(to_integer(unsigned(dmem_addr(REGISTER_WIDTH - 5 downto 0)) + 1)) <= dmem_write_data(23 downto 16);
+                    data_mem_array(to_integer(unsigned(dmem_addr(REGISTER_WIDTH - 5 downto 0)) + 2)) <= dmem_write_data(15 downto 8);
+                    data_mem_array(to_integer(unsigned(dmem_addr(REGISTER_WIDTH - 5 downto 0)) + 3)) <= dmem_write_data(7 downto 0);
+                when 2 =>
+                    data_mem_array(to_integer(unsigned(dmem_addr(REGISTER_WIDTH - 5 downto 0)) + 0)) <= dmem_write_data(15 downto 8);
+                    data_mem_array(to_integer(unsigned(dmem_addr(REGISTER_WIDTH - 5 downto 0)) + 1)) <= dmem_write_data(7 downto 0);
+                when 1 =>
+                    data_mem_array(to_integer(unsigned(dmem_addr(REGISTER_WIDTH - 5 downto 0)) + 0)) <= dmem_write_data(7 downto 0);
+                when others =>
+                    report "Emulated data memory encountered an invalid alignment value. This shouldn't be possible!" severity error;
+            end case;
+        end if;
+    end process;
+
     uut: core port map (
         clk => clk,
         rst => rst,
         instr_mem_addr => imem_addr,
         instr_mem_data => imem_data,
-        instr_mem_valid => imem_valid
+        instr_mem_valid => imem_valid,
+        data_mem_addr => dmem_addr,
+        data_mem_data => dmem_data,
+        data_mem_valid => dmem_valid,
+        data_mem_write_data => dmem_write_data,
+        data_mem_write_en => dmem_write_en,
+        data_mem_write_width => dmem_write_width
     );
 
     -- VHDL-2008 allows us to directly inspect the register file. This test bench should be the only
@@ -836,6 +903,199 @@ begin
                     unsigned(reg_file_spy(4)),
                     10,
                     "Register mismatch for x4 (jump target too far forward)"
+                );
+            end if;
+
+            if run("Load and store work as expected") then
+                -- Some light (and hazardous) loads and stores. This tests
+                -- if loading and storing works, and if the hazards created
+                -- by doing so work as well. It does not use LUI or AUIPC for
+                -- building memory addresses - it is assumed these are not yet
+                -- implemented.
+                instr_mem_array <= (
+                    "00010010001100000000000010010011",  -- $x1 <- 0x123
+                    "00000000110000001001000010010011",  -- $x1 <- $x1 << 12
+                    "01000101011000001110000010010011",  -- $x1 <- $x1 | 0x456
+                    "00000000100000001001000010010011",  -- $x1 <- $x1 << 8
+                    "00000111100000001110000010010011",  -- $x1 <- $x1 | 0x78
+                    "11111111101100000000000100010011",  -- $x2 <- -5
+                    "00000000111100000000000110010011",  -- $x3 <- 0xF
+                    "00000001110000011001000110010011",  -- $x3 <- $x3 << 28
+                    "00000000000100011010000000100011", -- M[$x3 + 0] <- $x1
+                    "00000000000100011001001000100011", -- M[$x3 + 4] <- $x1[15:0]
+                    "00000000000100011000010000100011", -- M[$x3 + 8] <- $x1[7:0]
+                    "00000000001000011010011000100011", -- M[$x3 + 12] <- $x2
+                    "00000000001000011001100000100011", -- M[$x3 + 16] <- $x2[15:0]
+                    "00000000001000011000101000100011", -- M[$x3 + 20] <- $x2[7:0]
+                    "00000000000000011010001000000011", -- $x4 <- M[$x3 + 3 : $x3 + 0]
+                    "00000000010000011001001010000011", -- $x5 <- M[$x3 + 5 : $x3 + 4]
+                    "00000000100000011000001100000011", -- $x6 <- M[$x3 + 8 : $x3 + 8]
+                    "00000000010000011101001110000011", -- $x7 <- M[$x3 + 5 : $x3 + 4] (unsigned)
+                    "00000000100000011100010000000011", -- $x8 <- M[$x3 + 8 : $x3 + 8] (unsigned)
+                    "00000000110000011010010010000011", -- $x9 <- M[$x3 + 3 : $x3 + 12]
+                    "00000001000000011001010100000011", -- $x10 <- M[$x3 + 5 : $x3 + 16]
+                    "00000001010000011000010110000011", -- $x11 <- M[$x3 + 8 : $x3 + 20]
+                    "00000001000000011101011000000011", -- $x12 <- M[$x3 + 5 : $x3 + 16] (unsigned)
+                    "00000001010000011100011010000011", -- $x13 <- M[$x3 + 8 : $x3 + 20] (unsigned)
+                    others => "00000000000000000000000000010011"
+                );
+
+                wait for 1 ps;
+
+                rst <= '1';
+                wait for CLOCK_PERIOD * 3;
+                wait until falling_edge(clk);
+
+                rst <= '0';
+
+                wait until (?? << signal .introductory_tb.uut.mem_wb_reg : mem_wb_reg_t >>.register_write_en) and << signal .introductory_tb.uut.mem_wb_reg : mem_wb_reg_t >>.register_write_addr = 0 for CLOCK_PERIOD * 32;
+
+                wait until falling_edge(clk);
+
+                -- The syntax for hexadecimal integer literals in VHDL is amusingly terrible.
+                check_equal(
+                    unsigned(reg_file_spy(1)),
+                    16#1234_5678#,
+                    "Register mismatch for x1 (setup)"
+                );
+
+                check_equal(
+                    signed(reg_file_spy(2)),
+                    -5,
+                    "Register mismatch for x2 (setup)"
+                );
+
+                check_equal(
+                    unsigned(reg_file_spy(3)),
+                    unsigned'(X"F0000000"),
+                    "Register mismatch for x3 (setup)"
+                );
+
+                check_equal(
+                    unsigned(reg_file_spy(4)),
+                    unsigned'(X"12345678"),
+                    "Register mismatch for x4 (store/load word)"
+                );
+
+                check_equal(
+                    unsigned(reg_file_spy(5)),
+                    unsigned'(X"00005678"),
+                    "Register mismatch for x5 (store/load half-word)"
+                );
+
+                check_equal(
+                    unsigned(reg_file_spy(6)),
+                    unsigned'(X"00000078"),
+                    "Register mismatch for x6 (store/load byte)"
+                );
+
+                check_equal(
+                    unsigned(reg_file_spy(7)),
+                    unsigned'(X"00005678"),
+                    "Register mismatch for x7 (store/load half-word, zero-extended)"
+                );
+
+                check_equal(
+                    unsigned(reg_file_spy(8)),
+                    unsigned'(X"00000078"),
+                    "Register mismatch for x8 (store/load byte, zero-extended)"
+                );
+
+                check_equal(
+                    signed(reg_file_spy(9)),
+                    -5,
+                    "Register mismatch for x9 (store/load word, negative value)"
+                );
+
+                check_equal(
+                    signed(reg_file_spy(10)),
+                    -5,
+                    "Register mismatch for x10 (store/load half-word, negative value)"
+                );
+
+                check_equal(
+                    signed(reg_file_spy(11)),
+                    -5,
+                    "Register mismatch for x11 (store/load byte, negative value)"
+                );
+
+                check_equal(
+                    unsigned(reg_file_spy(12)),
+                    unsigned'(X"0000FFFB"),
+                    "Register mismatch for x12 (store/load half-word, negative value, zero-extended)"
+                );
+
+                check_equal(
+                    unsigned(reg_file_spy(13)),
+                    unsigned'(X"000000FB"),
+                    "Register mismatch for x13 (store/load byte, negative value, zero-extended)"
+                );
+            end if;
+
+            if run("Memory is correctly little-endian") then
+                -- Check that memory is LE. Technically RISC-V does not
+                -- define an endianess, but all C compilers assume that
+                -- it is LE, and don't work for some edge cases if
+                -- configured for BE.
+                instr_mem_array <= (
+                    "00010010001100000000000010010011", -- $x1 <- 0x123
+                    "00000000110000001001000010010011", -- $x1 <- $x1 << 12
+                    "01000101011000001110000010010011", -- $x1 <- $x1 | 0x456
+                    "00000000100000001001000010010011", -- $x1 <- $x1 << 8
+                    "00000111100000001110000010010011", -- $x1 <- $x1 | 0x78
+                    "00000000111100000000000100010011", -- $x2 <- 0xF
+                    "00000001110000010001000100010011", -- $x2 <- $x2 << 28
+                    "00000000000100010010000000100011", -- M[$x2 + 0] <- $x1
+                    "00000000000100010001001000100011", -- M[$x2 + 4] <- $x1[15:0]
+                    "00000000000000010000000110000011", -- $x3 <- M[$x2]
+                    "00000000010000010000001000000011", -- $x4 <- M[$x2 + 4]
+                    others => "00000000000000000000000000010011"
+                );
+
+                wait for 1 ps;
+
+                rst <= '1';
+                wait for CLOCK_PERIOD * 3;
+                wait until falling_edge(clk);
+
+                rst <= '0';
+
+                wait until (?? << signal .introductory_tb.uut.mem_wb_reg : mem_wb_reg_t >>.register_write_en) and << signal .introductory_tb.uut.mem_wb_reg : mem_wb_reg_t >>.register_write_addr = 0 for CLOCK_PERIOD * 32;
+                wait until falling_edge(clk);
+
+                -- The syntax for hexadecimal integer literals in VHDL is amusingly terrible.
+                check_equal(
+                    unsigned(reg_file_spy(1)),
+                    16#1234_5678#,
+                    "Register mismatch for x1 (setup)"
+                );
+
+                check_equal(
+                    unsigned(reg_file_spy(2)),
+                    unsigned'(X"F0000000"),
+                    "Register mismatch for x2 (setup)"
+                );
+
+                check_false(
+                    unsigned(reg_file_spy(3)) = X"00000012",
+                    "Register mismatch for x3. System is big-endian."
+                );
+
+                check_equal(
+                    unsigned(reg_file_spy(3)),
+                    unsigned'(X"00000078"),
+                    "Register mismatch for x3 (unexpected value)"
+                );
+
+                check_false(
+                    unsigned(reg_file_spy(4)) = X"00000056",
+                    "Register mismatch for x4. System is big-endian."
+                );
+
+                check_equal(
+                    unsigned(reg_file_spy(4)),
+                    unsigned'(X"00000078"),
+                    "Register mismatch for x4 (unexpected value)"
                 );
             end if;
         end loop;

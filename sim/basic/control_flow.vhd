@@ -27,7 +27,13 @@ architecture tb of control_flow_tb is
             rst : in std_logic;
             instr_mem_addr : out std_logic_vector (REGISTER_WIDTH - 1 downto 0);
             instr_mem_data : in std_logic_vector (INSTRUCTION_WIDTH - 1 downto 0);
-            instr_mem_valid : in std_logic
+            instr_mem_valid : in std_logic;
+            data_mem_addr : out std_logic_vector (REGISTER_WIDTH - 1 downto 0);
+            data_mem_data : in std_logic_vector (REGISTER_WIDTH - 1 downto 0);
+            data_mem_valid : in std_logic;
+            data_mem_write_en : out std_logic;
+            data_mem_write_data : out std_logic_vector (REGISTER_WIDTH - 1 downto 0);
+            data_mem_write_width : out natural range 1 to 4
         );
     end component;
 
@@ -39,8 +45,22 @@ architecture tb of control_flow_tb is
     signal imem_data : std_logic_vector (INSTRUCTION_WIDTH - 1 downto 0);
     signal imem_valid : std_logic;
 
-    type mem_array is array (0 to 63) of std_logic_vector(31 downto 0);
-    signal instr_mem_array : mem_array;
+    signal dmem_addr : std_logic_vector (REGISTER_WIDTH - 1 downto 0);
+    signal dmem_data : std_logic_vector (REGISTER_WIDTH - 1 downto 0);
+    signal dmem_valid : std_logic;
+    signal dmem_write_en : std_logic;
+    signal dmem_write_data : std_logic_vector (REGISTER_WIDTH - 1 downto 0);
+    signal dmem_write_width : natural range 1 to 4;
+
+    -- Units of instructions
+    constant INSTR_MEMORY_SIZE : natural := 64;
+    -- Units of bytes
+    constant DATA_MEMORY_SIZE : natural := 256;
+
+    type imem_array_t is array (0 to INSTR_MEMORY_SIZE - 1) of std_logic_vector(31 downto 0);
+    type dmem_array_t is array (0 to DATA_MEMORY_SIZE - 1) of std_logic_vector(7 downto 0);
+    signal instr_mem_array : imem_array_t;
+    signal data_mem_array  : dmem_array_t := (others => (others => '0'));
 
     signal reg_file_spy : regfile_arr_t;
 begin
@@ -51,7 +71,7 @@ begin
         end loop;
     end process;
 
-    mem_proc: process (imem_addr, instr_mem_array)
+    imem_proc: process (imem_addr, instr_mem_array)
         variable valid : std_logic := '0';
     begin
         valid := '1' when (0 <= unsigned(imem_addr(REGISTER_WIDTH - 2 downto 2)) and unsigned(imem_addr(REGISTER_WIDTH - 2 downto 2)) <= 63) else '0';
@@ -65,12 +85,59 @@ begin
         end if;
     end process;
 
+    dmem_proc: process (clk, rst, dmem_addr, dmem_write_en, dmem_write_data)
+        variable valid : boolean;
+        variable aligned : boolean;
+    begin
+        valid := 0 <= unsigned(dmem_addr(REGISTER_WIDTH - 5 downto 0)) and unsigned(dmem_addr(REGISTER_WIDTH - 5 downto 0)) <= (DATA_MEMORY_SIZE - 1);
+        
+        -- Alignment check. Since we're taking that in as a natural number, we can helpfully
+        -- just use it as a bit mask.
+        aligned := (dmem_write_width = 1) or (dmem_write_width = 2 and dmem_addr(0) = '0') or (dmem_write_width = 4 and dmem_addr(1 downto 0) = "00");
+
+        if valid then
+            dmem_data(31 downto 24) <= data_mem_array(to_integer(unsigned(dmem_addr(REGISTER_WIDTH - 5 downto 0)) + 0));
+            dmem_data(23 downto 16) <= data_mem_array(to_integer(unsigned(dmem_addr(REGISTER_WIDTH - 5 downto 0)) + 1));
+            dmem_data(15 downto 8) <= data_mem_array(to_integer(unsigned(dmem_addr(REGISTER_WIDTH - 5 downto 0)) + 2));
+            dmem_data(7 downto 0) <= data_mem_array(to_integer(unsigned(dmem_addr(REGISTER_WIDTH - 5 downto 0)) + 3));
+            dmem_valid <= '1';
+        else
+            dmem_data <= (others => '0');
+            dmem_valid <= '0';
+        end if;
+
+        if rst = '1' then
+            data_mem_array <= (others => (others => '0'));
+        elsif rising_edge(clk) and dmem_write_en = '1' and aligned then
+            case dmem_write_width is
+                when 4 =>
+                    data_mem_array(to_integer(unsigned(dmem_addr(REGISTER_WIDTH - 5 downto 0)) + 0)) <= dmem_write_data(31 downto 24);
+                    data_mem_array(to_integer(unsigned(dmem_addr(REGISTER_WIDTH - 5 downto 0)) + 1)) <= dmem_write_data(23 downto 16);
+                    data_mem_array(to_integer(unsigned(dmem_addr(REGISTER_WIDTH - 5 downto 0)) + 2)) <= dmem_write_data(15 downto 8);
+                    data_mem_array(to_integer(unsigned(dmem_addr(REGISTER_WIDTH - 5 downto 0)) + 3)) <= dmem_write_data(7 downto 0);
+                when 2 =>
+                    data_mem_array(to_integer(unsigned(dmem_addr(REGISTER_WIDTH - 5 downto 0)) + 0)) <= dmem_write_data(15 downto 8);
+                    data_mem_array(to_integer(unsigned(dmem_addr(REGISTER_WIDTH - 5 downto 0)) + 1)) <= dmem_write_data(7 downto 0);
+                when 1 =>
+                    data_mem_array(to_integer(unsigned(dmem_addr(REGISTER_WIDTH - 5 downto 0)) + 0)) <= dmem_write_data(7 downto 0);
+                when others =>
+                    report "Emulated data memory encountered an invalid alignment value. This shouldn't be possible!" severity error;
+            end case;
+        end if;
+    end process;
+
     uut: core port map (
         clk => clk,
         rst => rst,
         instr_mem_addr => imem_addr,
         instr_mem_data => imem_data,
-        instr_mem_valid => imem_valid
+        instr_mem_valid => imem_valid,
+        data_mem_addr => dmem_addr,
+        data_mem_data => dmem_data,
+        data_mem_valid => dmem_valid,
+        data_mem_write_data => dmem_write_data,
+        data_mem_write_en => dmem_write_en,
+        data_mem_write_width => dmem_write_width
     );
 
     -- We will continue to use this for introspection. Later tests should not do this.
@@ -138,6 +205,83 @@ begin
                     unsigned(reg_file_spy(20)),
                     3524578,
                     "Register mismatch for x20 (incorrect result)"
+                );
+            end if;
+
+            if run("Branches and jumps immediately subsequent to loads work as expected") then
+                -- This test has two cases: The case where memory is being used as one of the
+                -- comparison operands in a branch instruction, and the case where the offset
+                -- of a JALR is coming from memory. Like all tests in this test bench, this
+                -- assumes the basic test bench is passing such that a branch to itself can be
+                -- used to infinitely loop at the end of a test to signal its completion.
+
+                -- Case 1: Branch comparison
+
+                -- Initialize some value into x3, store a different one from x1, then perform
+                -- a load into x3 and branch based on it. If the branch is not taken, then the
+                -- hazard was not resolved. If the branch is taken, then this hazard is not
+                -- present. Do the same with a JALR with different registers.
+                instr_mem_array <= (
+                    "00000000100000000000000010010011", -- $x1 <- 0x8
+                    "00000000111100000000000100010011", -- $x2 <- 0xF
+                    "00000001110000010001000100010011", -- $x2 <- $x2 << 28
+                    "00000000000100010000000000100011", -- M[$x2] <- $x1
+                    "00000000000000010000000110000011", -- $x3 <- M[$x2]
+                    "00000000001100000001010001100011", -- BNE $x3, $x0, 8
+                    "00000000000100000000001000010011", -- $x4 <- 0x1
+                    "00000000000000010000001010000011", -- $x5 <- M[$x2]
+                    "00000000000000101001000001100011", -- JALR pc + $x5
+                    "00000000000100000000001100010011", -- $x6 <- 0x1
+                    "00000000000000000000000001100011", -- BEQ $x0, $x0, 0 (hcf)
+                    others => "00000000000000000000000000000000"
+                );
+
+                wait for 1 ps;
+
+                rst <= '1';
+                wait for CLOCK_PERIOD * 3;
+                wait until falling_edge(clk);
+
+                rst <= '0';
+
+                wait until (<< signal .control_flow_tb.uut.take_branch : boolean >>) and (unsigned(<< signal .control_flow_tb.uut.branch_vector : std_logic_vector(REGISTER_WIDTH - 1 downto 0) >>) = 0) for CLOCK_PERIOD * 384;
+                wait for CLOCK_PERIOD * 3;
+                wait until falling_edge(clk);
+
+                check_equal(
+                    unsigned(reg_file_spy(1)),
+                    8,
+                    "Register mismatch for x1 (setup)"
+                );
+
+                check_equal(
+                    unsigned(reg_file_spy(2)),
+                    unsigned'(X"F0000000"),
+                    "Register mismatch for x2 (setup)"
+                );
+
+                check_equal(
+                    unsigned(reg_file_spy(3)),
+                    8,
+                    "Register mismatch for x3 (branch, load)"
+                );
+
+                check_equal(
+                    unsigned(reg_file_spy(4)),
+                    0,
+                    "Register mismatch for x4 (branch, hazard)"
+                );
+
+                check_equal(
+                    unsigned(reg_file_spy(5)),
+                    8,
+                    "Register mismatch for x5 (jump, load)"
+                );
+
+                check_equal(
+                    unsigned(reg_file_spy(6)),
+                    0,
+                    "Register mismatch for x6 (jump, hazard)"
                 );
             end if;
         end loop;
