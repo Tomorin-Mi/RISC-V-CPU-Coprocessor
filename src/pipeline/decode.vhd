@@ -51,7 +51,8 @@ entity decode is
         branch_comparator_operand_2_override_val : in std_logic_vector (REGISTER_WIDTH - 1 downto 0);
         take_branch : out boolean;
         branch_vector : out std_logic_vector (REGISTER_WIDTH - 1 downto 0);
-        branch_vector_abs : out branch_vector_t
+        branch_vector_abs : out branch_vector_t;
+        is_lui : out std_logic
     );
 end decode;
 
@@ -109,6 +110,7 @@ begin
     branch_vector_abs <= ABSOLUTE when get_opcode(instr) = OP_JALR else RELATIVE;
     memory_read_unsigned <= get_funct3(instr)(2);
     memory_write_en <= '1' when get_opcode(instr) = OP_STORE else '0';
+    is_lui <= '1' when get_opcode(instr) = OP_LUI else '0';
 
     -- Compute memory values separately to the massive opcode switch to avoid
     -- cluttering it more then it already is.
@@ -164,6 +166,7 @@ begin
         bc_effective_operand_1,
         bc_effective_operand_2
     )
+        variable u_type_immediate : immu_t;
     begin
         register_write_en <= '0';
 
@@ -278,6 +281,27 @@ begin
                 memory_write_data <= (others => '0');
                 memory_write_data_addr <= 0;
                 opcode_type <= S;
+            when OP_LUI =>
+                -- This is functionally the same as an immediate ALU operation, albeit with no operand.
+                u_type_immediate := get_immu(instr);
+                operand_2(operand_2'length - 1 downto operand_2'length - u_type_immediate'length) <= u_type_immediate;
+                operand_2(operand_2'length - u_type_immediate'length - 1 downto 0) <= (others => '0');
+                branch_cond <= false;
+                register_write_en <= '1';
+                register_write_src <= ALU;
+                memory_write_data <= (others => '0');
+                memory_write_data_addr <= 0;
+                opcode_type <= U;
+            when OP_AUIPC =>
+                u_type_immediate := get_immu(instr);
+                operand_2(operand_2'length - 1 downto operand_2'length - u_type_immediate'length) <= u_type_immediate;
+                operand_2(operand_2'length - u_type_immediate'length - 1 downto 0) <= (others => '0');
+                branch_cond <= false;
+                register_write_en <= '1';
+                register_write_src <= ALU;
+                memory_write_data <= (others => '0');
+                memory_write_data_addr <= 0;
+                opcode_type <= U;
             when others =>
                 -- TODO
                 branch_cond <= false;

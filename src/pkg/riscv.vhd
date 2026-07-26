@@ -18,6 +18,10 @@ package riscv is
     -- Only used here - it'll get turned into a natural in our actual code.
     subtype regidx_t is std_logic_vector (4 downto 0);
 
+    -- The U-type instruction immediates need to be zero-padded. Since we do
+    -- that in decode, we need to subtype them here.
+    subtype immu_t is std_logic_vector(19 downto 0);
+
     -- Tell the execute step what to do.
     type insfam_t is (
         R,
@@ -78,6 +82,7 @@ package riscv is
     function get_immb(instruction   : std_logic_vector (INSTRUCTION_WIDTH - 1 downto 0)) return std_logic_vector;
     function get_immj(instruction   : std_logic_vector (INSTRUCTION_WIDTH - 1 downto 0)) return std_logic_vector;
     function get_imms(instruction   : std_logic_vector (INSTRUCTION_WIDTH - 1 downto 0)) return std_logic_vector;
+    function get_immu(instruction   : std_logic_vector (INSTRUCTION_WIDTH - 1 downto 0)) return immu_t;
 end package;
 
 package body riscv is
@@ -120,5 +125,9 @@ package body riscv is
 
     function get_imms(instruction : std_logic_vector (INSTRUCTION_WIDTH - 1 downto 0)) return std_logic_vector is begin
         return instruction(31 downto 25) & instruction(11 downto 7);
+    end function;
+
+    function get_immu(instruction : std_logic_vector (INSTRUCTION_WIDTH - 1 downto 0)) return immu_t is begin
+        return instruction(31 downto 12);
     end function;
 end package body;

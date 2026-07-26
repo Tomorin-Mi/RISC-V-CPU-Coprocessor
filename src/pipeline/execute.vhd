@@ -39,7 +39,8 @@ entity execute is
         memory_write_en : out std_logic;
         memory_op_width : out memory_op_width_t;
         memory_read_unsigned : out std_logic;
-        memory_write_data : out std_logic_vector (REGISTER_WIDTH - 1 downto 0)
+        memory_write_data : out std_logic_vector (REGISTER_WIDTH - 1 downto 0);
+        is_lui : in std_logic
     );
 end execute;
 
@@ -106,7 +107,7 @@ begin
 
     -- Register write mux. This is driven irrespective of the to-be-forwarded register
     -- write signal passed through to writeback.
-    process (instr_type, alu_result, pc, operand_1, operand_2) begin
+    process (instr_type, alu_result, pc, operand_1, operand_2, is_lui) begin
         case instr_type is
             when R =>
                 register_write_value <= alu_result;
@@ -127,9 +128,13 @@ begin
                 -- Branch instruction, also no write value.
                 register_write_value <= (others => '0');
             when U =>
-                -- This is LUI and AUIPC.
-                -- TODO implement these!
-                register_write_value <= (others => '0');
+                -- This is LUI and AUIPC. The decode stage handles setting the low 12 bits of the
+                -- immediate, so all we do here is just an assignment.
+                if (?? is_lui) then
+                    register_write_value <= operand_2;
+                else
+                    register_write_value <= std_logic_vector(unsigned(operand_2) + unsigned(pc));
+                end if;
             when J =>
                 -- Jumps. This stores the address of the instruction
                 -- after the jump.

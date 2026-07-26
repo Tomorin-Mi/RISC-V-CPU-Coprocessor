@@ -3,7 +3,7 @@
 This repository contains the HDL code of the COMP3211 design project for 2026 T2.
 
 Specifically, it implements:
-- A single core processor, with RISC-V's ISA,
+- A single core processor, with RISC-V's ISA (RV32I),
 - Three vector operations that perform operations on 512-bit vectors (with 8-bit values, hence up to 64 elements), specifically:
     - `VADD`, which adds two vectors,
     - `VSCALE`, which scales a vector by an integer,

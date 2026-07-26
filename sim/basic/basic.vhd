@@ -1098,6 +1098,53 @@ begin
                     "Register mismatch for x4 (unexpected value)"
                 );
             end if;
+
+            if run("LUI and AUIPC work as expected") then
+                -- There's not that much to these two. They're essentially immediates,
+                -- but with no hazards since neither of them read from registers.
+                instr_mem_array <= (
+                    "00000000000000000001000010110111",  -- $x1 <- 0x1 << 12
+                    "11111111111111111111000100110111",  -- $x2 <- 0xFFFFF << 12
+                    "00000000000000000001000110010111",  -- $x3 <- pc + (0x1 << 12)
+                    "11111111111111111111001000010111",  -- $x4 <- pc + (0xFFFFF << 12)
+                    others => "00000000000000000000000000010011"
+                );
+
+                wait for 1 ps;
+
+                rst <= '1';
+                wait for CLOCK_PERIOD * 3;
+                wait until falling_edge(clk);
+
+                rst <= '0';
+
+                wait until (?? << signal .introductory_tb.uut.mem_wb_reg : mem_wb_reg_t >>.register_write_en) and << signal .introductory_tb.uut.mem_wb_reg : mem_wb_reg_t >>.register_write_addr = 0 for CLOCK_PERIOD * 10;
+                wait until falling_edge(clk);
+
+                check_equal(
+                    unsigned(reg_file_spy(1)),
+                    4096,
+                    "Register mismatch for x1 (LUI, 1)"
+                );
+
+                check_equal(
+                    unsigned(reg_file_spy(2)),
+                    unsigned'(X"FFFFF000"),
+                    "Register mismatch for x2 (LUI, max)"
+                );
+
+                check_equal(
+                    unsigned(reg_file_spy(3)),
+                    RESET_VECTOR + 8 + 4096,
+                    "Register mismatch for x3 (AUIPC, 1)"
+                );
+
+                check_equal(
+                    unsigned(reg_file_spy(4)),
+                    unsigned(RESET_VECTOR) + 12 + unsigned'(X"FFFFF000"),
+                    "Register mismatch for x4 (AUIPC, max)"
+                );
+            end if;
         end loop;
 
         test_runner_cleanup(runner);

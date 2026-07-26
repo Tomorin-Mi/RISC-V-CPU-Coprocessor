@@ -194,7 +194,8 @@ architecture behavioural of core is
             branch_comparator_operand_2_override_val : in std_logic_vector (REGISTER_WIDTH - 1 downto 0);
             take_branch : out boolean;
             branch_vector : out std_logic_vector (REGISTER_WIDTH - 1 downto 0);
-            branch_vector_abs : out branch_vector_t
+            branch_vector_abs : out branch_vector_t;
+            is_lui : out std_logic
         );
     end component;
 
@@ -223,7 +224,8 @@ architecture behavioural of core is
             memory_write_en : out std_logic;
             memory_op_width : out memory_op_width_t;
             memory_read_unsigned : out std_logic;
-            memory_write_data : out std_logic_vector (REGISTER_WIDTH - 1 downto 0)
+            memory_write_data : out std_logic_vector (REGISTER_WIDTH - 1 downto 0);
+            is_lui : in std_logic
         );
     end component;
 
@@ -441,7 +443,8 @@ begin
         take_branch => take_branch,
         branch_vector(REGISTER_WIDTH - 1 downto 0) => branch_vector(REGISTER_WIDTH - 1 downto 0),
         -- TODO rename - this one's unclear.
-        branch_vector_abs => branch_vector_type
+        branch_vector_abs => branch_vector_type,
+        is_lui => id_ex_out.is_lui
     );
 
     branch_vector(0) <= '0';
@@ -487,7 +490,8 @@ begin
         memory_write_en => ex_mem_out.memory_write_en,
         memory_op_width => ex_mem_out.memory_op_width,
         memory_read_unsigned => ex_mem_out.memory_read_unsigned,
-        memory_write_data => ex_mem_out.memory_write_data
+        memory_write_data => ex_mem_out.memory_write_data,
+        is_lui => id_ex_reg.is_lui
     );
 
     execute_clock: process (rst, clk, ex_mem_out) begin

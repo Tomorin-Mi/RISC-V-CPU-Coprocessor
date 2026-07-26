@@ -89,6 +89,7 @@ package implementation is
         memory_op_width : memory_op_width_t;
         memory_read_unsigned : std_logic;
         memory_write_data : std_logic_vector (REGISTER_WIDTH - 1 downto 0);
+        is_lui : std_logic;
     end record;
 
     type ex_mem_reg_t is record
