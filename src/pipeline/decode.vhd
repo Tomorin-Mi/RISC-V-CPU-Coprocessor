@@ -36,6 +36,11 @@ entity decode is
         alu_sub_op : out funct7_t;
         register_write_addr : out natural range 0 to (X_REG_COUNT - 1);
         register_write_src : out writeback_source_t;
+        memory_write_en : out std_logic;
+        memory_op_width : out memory_op_width_t;
+        memory_read_unsigned : out std_logic;
+        memory_write_data : out std_logic_vector (REGISTER_WIDTH - 1 downto 0);
+        memory_write_data_addr : out natural range 0 to X_REG_COUNT - 1;
 
         -- Branch/jump specific stuff. This needs to route back to the fetch unit, invalidating
         -- valid_in on the next cycle and causing it to re-fetch whatever it will retrieve this
@@ -66,30 +71,30 @@ architecture behavioural of decode is
                 report "sign_extend called with source greater than destination"
                 severity error;
 
-            if source'length = 1 then
-                extended := (others => source(0));
-            else
-                extended(source'length - 2 downto 0) := source(source'high - 1 downto source'low);
+        if source'length = 1 then
+            extended := (others => source(0));
+        else
+            extended(source'length - 2 downto 0) := source(source'high - 1 downto source'low);
 
-                for i in 0 to extended'length - source'length loop
-                    extended(extended'length - 1 - i) := source(source'high);
-                end loop;
-            end if;
+            for i in 0 to extended'length - source'length loop
+                extended(extended'length - 1 - i) := source(source'high);
+            end loop;
+        end if;
 
-            return extended;
-        end function;
+        return extended;
+    end function;
 
-        signal bc_effective_operand_1 : std_logic_vector (REGISTER_WIDTH - 1 downto 0);
-        signal bc_effective_operand_2 : std_logic_vector (REGISTER_WIDTH - 1 downto 0);
+    signal bc_effective_operand_1 : std_logic_vector (REGISTER_WIDTH - 1 downto 0);
+    signal bc_effective_operand_2 : std_logic_vector (REGISTER_WIDTH - 1 downto 0);
 
-        -- This has to be gated on the validity of what we just fetched.
-        signal branch_cond : boolean := false;
+    -- This has to be gated on the validity of what we just fetched.
+    signal branch_cond : boolean := false;
 begin
     -- Most of these are combinational. We always drive the outputs, since an invalid input
     -- will drive the valid signal low, which will also cause later stages to NOP/not be
     -- considered in hazard stalls.
     valid <= valid_in;
-    alu_op <= get_funct3(instr);
+    alu_op <= get_funct3(instr) when get_opcode(instr) /= OP_LOAD else OP_ADD;
     alu_sub_op <= get_funct7(instr);
     register_file_reg_a_idx <= to_integer(unsigned(get_rs1(instr)));
     register_file_reg_b_idx <= to_integer(unsigned(get_rs2(instr)));
@@ -102,6 +107,30 @@ begin
     register_write_addr <= to_integer(unsigned(get_rd(instr)));
     take_branch <= branch_cond and (?? valid_in);
     branch_vector_abs <= ABSOLUTE when get_opcode(instr) = OP_JALR else RELATIVE;
+    memory_read_unsigned <= get_funct3(instr)(2);
+    memory_write_en <= '1' when get_opcode(instr) = OP_STORE else '0';
+
+    -- Compute memory values separately to the massive opcode switch to avoid
+    -- cluttering it more then it already is.
+    process (
+        instr
+    ) begin
+        if get_opcode(instr) = OP_LOAD or get_opcode(instr) = OP_STORE then
+            case get_funct3(instr)(1 downto 0) is
+                when "00" =>
+                    memory_op_width <= BYTE;
+                when "01" =>
+                    memory_op_width <= HALFWORD;
+                when "10" =>
+                    memory_op_width <= WORD;
+                when others =>
+                    memory_op_width <= BYTE;
+                    report "Illegal value of funct3 for a load or store found in decode" severity error;
+            end case;
+        else
+            memory_op_width <= BYTE;
+        end if;
+    end process;
 
     process (
         branch_comparator_operand_1_override,
@@ -146,17 +175,23 @@ begin
                 opcode_type <= R;
                 register_write_src <= ALU;
                 branch_cond <= false;
+                memory_write_data <= (others => '0');
+                memory_write_data_addr <= 0;
             when OP_IMM =>
                 register_write_en <= '1';
                 operand_2 <= sign_extend(get_imm12(instr), REGISTER_WIDTH);
                 opcode_type <= I;
                 register_write_src <= ALU;
                 branch_cond <= false;
+                memory_write_data <= (others => '0');
+                memory_write_data_addr <= 0;
             when OP_BRANCH =>
                 -- Load the branch comparator and compute the vector, which is highly
                 -- fragmented.
                 opcode_type <= B;
                 register_write_en <= '0';
+                memory_write_data <= (others => '0');
+                memory_write_data_addr <= 0;
                 -- Nothing actually gets written here.
                 register_write_src <= ALU;
                 operand_2 <= register_file_reg_b_data;
@@ -182,25 +217,28 @@ begin
                 --      an exception should be raised (for now, crash a simulation).
                 branch_vector <= sign_extend(get_immb(instr), REGISTER_WIDTH);
             when OP_LOAD =>
-                -- TODO
-                assert false
-                    report "Encountered unimplemented opcode " & to_string(get_opcode(instr))
-                    severity failure;
                 opcode_type <= I;
                 register_write_src <= MEM;
                 register_write_en <= '1';
+                memory_write_data <= (others => '0');
+                memory_write_data_addr <= 0;
                 branch_cond <= false;
+                operand_2 <= sign_extend(get_imm12(instr), REGISTER_WIDTH);
             when OP_STORE =>
-                -- TODO
+                opcode_type <= S;
                 branch_cond <= false;
-                assert false
-                    report "Encountered unimplemented opcode " & to_string(get_opcode(instr))
-                    severity failure;
+                register_write_en <= '0';
+                register_write_src <= ALU;
+                memory_write_data <= register_file_reg_b_data;
+                memory_write_data_addr <= to_integer(unsigned(get_rs2(instr)));
+                operand_2 <= sign_extend(get_imms(instr), REGISTER_WIDTH);
             when OP_JAL =>
                 opcode_type <= J;
 
                 register_write_src <= ALU;
                 register_write_en <= '1';
+                memory_write_data <= (others => '0');
+                memory_write_data_addr <= 0;
                 operand_2 <= (others => '0');
 
                 branch_cond <= true;
@@ -212,6 +250,8 @@ begin
 
                 register_write_src <= ALU;
                 register_write_en <= '1';
+                memory_write_data <= (others => '0');
+                memory_write_data_addr <= 0;
                 operand_2 <= (others => '0');
 
                 branch_cond <= true;
@@ -226,6 +266,8 @@ begin
                 -- in the same stage as memory stores.
                 branch_cond <= false;
                 register_write_en <= '0';
+                memory_write_data <= (others => '0');
+                memory_write_data_addr <= 0;
                 opcode_type <= S;
             when OP_SYSTEM =>
                 -- In our light implementation, we don't provide ECALL or EBREAK, so we'll stub
@@ -233,10 +275,15 @@ begin
                 -- but we will likely leave ECALL as a nop. C compilers should 
                 branch_cond <= false;
                 register_write_en <= '0';
+                memory_write_data <= (others => '0');
+                memory_write_data_addr <= 0;
                 opcode_type <= S;
             when others =>
                 -- TODO
                 branch_cond <= false;
+                memory_write_data <= (others => '0');
+                memory_write_data_addr <= 0;
+                opcode_type <= R;
                 assert rst = '1' or valid_in = '0'
                     report "Encountered unimplemented opcode " & to_string(get_opcode(instr))
                     severity failure;

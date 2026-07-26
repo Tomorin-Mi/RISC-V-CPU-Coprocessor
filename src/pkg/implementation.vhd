@@ -16,8 +16,20 @@ package implementation is
     -- Register file type.
     type regfile_arr_t is array (0 to (X_REG_COUNT - 1)) of std_logic_vector (REGISTER_WIDTH - 1 downto 0);
 
+    -- We split the 32-bit address space into four regions. Eventually the privileged
+    -- architecture would supersede these hardcodings, but given this is targetting a
+    -- puny xc7a35t with less then a quarter of a MiB of addressable memory at all,
+    -- we're safe to hardcode.
+    --
+    -- The regions specifically are:
+    --      - [0x00000000-0x00001000) - zero page, always invalid. Any loads/stores to here will trigger exceptions once Zicsr is implemented.
+    --      - [0x00001000-0x80000000) - I/O.
+    --      - [0x80000000-0xC0000000) - Program ROM. Stores to here cause exceptions.
+    --      - [0xC0000000-0xFFFFFFFF] - Program RAM. Readable and writable.
+
     -- Reset vector - this is what the PC is set to on reset.
     constant RESET_VECTOR : std_logic_vector (REGISTER_WIDTH - 1 downto 0) := X"80000000";
+    constant MEMORY_START : std_logic_vector (REGISTER_WIDTH - 1 downto 0) := X"C0000000";
     constant IO_BASE : std_logic_vector (REGISTER_WIDTH - 1 downto 0) := X"00004000";
 
     -- IO registers
@@ -66,12 +78,17 @@ package implementation is
         operand_2 : std_logic_vector (REGISTER_WIDTH - 1 downto 0);
         operand_1_addr : natural range 0 to (X_REG_COUNT - 1);
         operand_2_addr : natural range 0 to (X_REG_COUNT - 1);
+        mem_write_addr : natural range 0 to (X_REG_COUNT - 1);
         register_write_en : std_logic;
         alu_op : funct3_t;
         alu_sub_op : funct7_t;
         register_write_addr : natural range 0 to (X_REG_COUNT - 1);
         register_write_src : writeback_source_t;
         instr_pc : std_logic_vector (REGISTER_WIDTH - 1 downto 0);
+        memory_write_en : std_logic;
+        memory_op_width : memory_op_width_t;
+        memory_read_unsigned : std_logic;
+        memory_write_data : std_logic_vector (REGISTER_WIDTH - 1 downto 0);
     end record;
 
     type ex_mem_reg_t is record
@@ -80,6 +97,10 @@ package implementation is
         register_write_en : std_logic;
         register_write_src : writeback_source_t;
         register_write_addr : natural range 0 to X_REG_COUNT - 1;
+        memory_write_en : std_logic;
+        memory_op_width : memory_op_width_t;
+        memory_read_unsigned : std_logic;
+        memory_write_data : std_logic_vector (REGISTER_WIDTH - 1 downto 0);
     end record;
 
     type mem_wb_reg_t is record

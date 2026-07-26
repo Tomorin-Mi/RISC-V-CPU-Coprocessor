@@ -77,6 +77,7 @@ package riscv is
     function get_imm12(instruction  : std_logic_vector (INSTRUCTION_WIDTH - 1 downto 0)) return std_logic_vector;
     function get_immb(instruction   : std_logic_vector (INSTRUCTION_WIDTH - 1 downto 0)) return std_logic_vector;
     function get_immj(instruction   : std_logic_vector (INSTRUCTION_WIDTH - 1 downto 0)) return std_logic_vector;
+    function get_imms(instruction   : std_logic_vector (INSTRUCTION_WIDTH - 1 downto 0)) return std_logic_vector;
 end package;
 
 package body riscv is
@@ -115,5 +116,9 @@ package body riscv is
 
     function get_immj(instruction : std_logic_vector (INSTRUCTION_WIDTH - 1 downto 0)) return std_logic_vector is begin
         return instruction(31) & instruction(19 downto 12) & instruction(20 downto 20) & instruction(30 downto 21) & "0";
+    end function;
+
+    function get_imms(instruction : std_logic_vector (INSTRUCTION_WIDTH - 1 downto 0)) return std_logic_vector is begin
+        return instruction(31 downto 25) & instruction(11 downto 7);
     end function;
 end package body;

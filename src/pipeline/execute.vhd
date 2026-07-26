@@ -19,19 +19,27 @@ entity execute is
         instr_type : in insfam_t;
         operand_1 : in std_logic_vector(REGISTER_WIDTH - 1 downto 0);
         operand_2 : in std_logic_vector(REGISTER_WIDTH - 1 downto 0);
-        -- Needed for AUIPC.
+        -- Needed for AUIPC and JAL/JALR storing this in a register.
         pc : in std_logic_vector(REGISTER_WIDTH - 1 downto 0);
         alu_op : in funct3_t;
         alu_sub_op : in funct7_t;
         register_write_en_in : in std_logic;
         register_write_addr_in : in natural range 0 to (X_REG_COUNT - 1);
         register_write_src_in : in writeback_source_t;
+        memory_write_en_in : in std_logic;
+        memory_op_width_in : in memory_op_width_t;
+        memory_read_unsigned_in : in std_logic;
+        memory_write_data_in : in std_logic_vector (REGISTER_WIDTH - 1 downto 0);
         -- Outputs, including propagated control signals from decode.
         valid : out std_logic;
         register_write_value : out std_logic_vector(REGISTER_WIDTH - 1 downto 0);
         register_write_en : out std_logic;
         register_write_addr : out natural range 0 to (X_REG_COUNT - 1);
-        register_write_src : out writeback_source_t
+        register_write_src : out writeback_source_t;
+        memory_write_en : out std_logic;
+        memory_op_width : out memory_op_width_t;
+        memory_read_unsigned : out std_logic;
+        memory_write_data : out std_logic_vector (REGISTER_WIDTH - 1 downto 0)
     );
 end execute;
 
@@ -42,6 +50,10 @@ begin
     register_write_en <= register_write_en_in;
     register_write_addr <= register_write_addr_in;
     register_write_src <= register_write_src_in;
+    memory_write_en <= memory_write_en_in;
+    memory_op_width <= memory_op_width_in;
+    memory_read_unsigned <= memory_read_unsigned_in;
+    memory_write_data <= memory_write_data_in;
 
     -- We drive the ALU irrespective of what the instruction is. System instructions
     -- or instructions that write special values, e.g., branch and jump instructions,
@@ -94,17 +106,23 @@ begin
 
     -- Register write mux. This is driven irrespective of the to-be-forwarded register
     -- write signal passed through to writeback.
-    process (instr_type, alu_result, pc) begin
+    process (instr_type, alu_result, pc, operand_1, operand_2) begin
         case instr_type is
             when R =>
                 register_write_value <= alu_result;
             when I =>
+                -- Load instructions also fall under this category, albeit they act as
+                -- ADDI with a different value for the register write source.
                 register_write_value <= alu_result;
             when S =>
-                -- Store instruction, no write value. We'll drive it
-                -- to zero anyway to avoid synthesizers inferring this
-                -- as a latch.
-                register_write_value <= (others => '0');
+                -- Store instruction. This one is unique in that it has three operands:
+                -- The data to be written, the register from which the address is derived,
+                -- and an immediate offset to that address. Consequentially, we'll store
+                -- the address in register_write_value, while the data to be written was
+                -- already obtained in decode and hence can be forwarded lazily in an
+                -- extra register.
+                
+                register_write_value <= std_logic_vector(unsigned(operand_1) + unsigned(operand_2));
             when B =>
                 -- Branch instruction, also no write value.
                 register_write_value <= (others => '0');
