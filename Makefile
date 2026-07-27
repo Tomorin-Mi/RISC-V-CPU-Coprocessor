@@ -2,8 +2,12 @@
 PYTHON := $(shell command -v python3 2> /dev/null || command -v python 2> /dev/null)
 PIP := $(shell command -v pip3 2> /dev/null || command -v pip 2> /dev/null)
 CORECOUNT := $(shell nproc 2>/dev/null || getconf _NPROCESSORS_ONLN)
+DESIGN_SRCS := $(shell find src -type f -name *.vhd)
+CONSTR_SRCS := $(shell find constr -type f -name *.xdc)
+PROJECT_DIR := ./vivado
+PROJECT_NAME := 3211_design_project
 
-.PHONY: help test verify eject build clean
+.PHONY: help test verify eject build clean synth impl stats bitstream validate_vivado_presence
 
 help:
 	@echo "COMP3211 Design Project Build System. Written by z5488646, 2026."
@@ -15,7 +19,7 @@ help:
 	@echo "    verify"
 	@echo "        Runs formal verification tests."
 	@echo "    eject"
-	@echo "        Generates a Vivado .xpr file that can be used to open the project in Vivado."
+	@echo "        Generates a Vivado .xpr file that can be used to open the project in Vivado. This will erase an existing one if already present."
 	@echo "    build"
 	@echo "        Attempts to build the project targetting the xc7a35t (Basys3), using Vivado."
 	@echo "    clean"
@@ -40,6 +44,18 @@ validate_test_environment:
 		exit 1; \
 	fi
 
+.SILENT: validate_vivado_presence
+validate_vivado_presence:
+	if [ -z "$(shell command -v vivado 2>/dev/null)" ]; then \
+		echo "Did not find vivado in your PATH."; \
+		exit 1; \
+	fi
+
+	if [ -z "$(PYTHON)" ] || [ -z "$(PIP)" ]; then \
+		echo "Did not find python and/or pip."; \
+		exit 1; \
+	fi
+
 test: validate_test_environment
 	@echo "Running unit tests..."
 	@$(PYTHON) ./run.py --gtkwave-fmt=ghw -p $(CORECOUNT)
@@ -48,14 +64,52 @@ verify:
 	@echo "This functionality is not yet implemented."
 	@exit 1
 
-eject:
-	@echo "This functionality is not yet implemented."
-	@exit 1
+eject: $(PROJECT_DIR)/.did_eject_$(PROJECT_NAME)
 
-build:
-	@echo "This functionality is not yet implemented."
-	@exit 1
+build: bitstream
 
 clean:
 	@echo "Cleaning VUnit files..."
 	rm -rf vunit_out
+	@echo "Cleaning Vivado files..."
+	rm -rf vivado .Xil impl_stats.json board.bit
+
+$(PROJECT_DIR)/.did_eject_$(PROJECT_NAME).xpr: export VIVADO_PROJECT_NAME=$(PROJECT_NAME)
+$(PROJECT_DIR)/.did_eject_$(PROJECT_NAME).xpr: export VIVADO_PROJECT_DIRECTORY=$(PROJECT_DIR)
+$(PROJECT_DIR)/.did_eject_$(PROJECT_NAME).xpr: export VIVADO_PART_NAME=xc7a35tcpg236-1
+$(PROJECT_DIR)/.did_eject_$(PROJECT_NAME).xpr: export TOP_LEVEL_MODULE_NAME=board
+$(PROJECT_DIR)/.did_eject_$(PROJECT_NAME).xpr: export VIVADO_DESIGN_SRC_ROOT=./src
+$(PROJECT_DIR)/.did_eject_$(PROJECT_NAME).xpr: export VIVADO_CONSTR_SRC_ROOT=./constr
+$(PROJECT_DIR)/.did_eject_$(PROJECT_NAME): $(SOURCES) | validate_vivado_presence
+	@vivado -mode batch -nolog -nojournal -notrace -source scripts/eject.tcl
+	@touch $@
+
+$(PROJECT_DIR)/$(PROJECT_NAME).runs/synth_1/__synthesis_is_complete__: export VIVADO_PROJECT_XPR=$(PROJECT_DIR)/$(PROJECT_NAME).xpr
+$(PROJECT_DIR)/$(PROJECT_NAME).runs/synth_1/__synthesis_is_complete__: export VIVADO_JOBS=$(CORECOUNT)
+$(PROJECT_DIR)/$(PROJECT_NAME).runs/synth_1/__synthesis_is_complete__: $(PROJECT_DIR)/.did_eject_$(PROJECT_NAME) | validate_vivado_presence
+	@vivado -mode batch -nolog -nojournal -notrace -source scripts/synth.tcl
+
+synth: $(PROJECT_DIR)/$(PROJECT_NAME).runs/synth_1/__synthesis_is_complete__
+
+$(PROJECT_DIR)/$(PROJECT_NAME).runs/impl_1/board_routed.dcp: export VIVADO_PROJECT_XPR=$(PROJECT_DIR)/$(PROJECT_NAME).xpr
+$(PROJECT_DIR)/$(PROJECT_NAME).runs/impl_1/board_routed.dcp: export VIVADO_JOBS=$(CORECOUNT)
+$(PROJECT_DIR)/$(PROJECT_NAME).runs/impl_1/board_routed.dcp: $(PROJECT_DIR)/$(PROJECT_NAME).runs/synth_1/__synthesis_is_complete__ | validate_vivado_presence
+	@vivado -mode batch -nolog -nojournal -notrace -source scripts/impl.tcl
+	touch $@
+
+impl: $(PROJECT_DIR)/$(PROJECT_NAME).runs/impl_1/board_routed.dcp
+
+impl_stats.json: export VIVADO_PROJECT_XPR=$(PROJECT_DIR)/$(PROJECT_NAME).xpr
+impl_stats.json: $(PROJECT_DIR)/$(PROJECT_NAME).runs/impl_1/board_routed.dcp
+	@vivado -mode batch -nolog -nojournal -notrace -source scripts/stats.tcl
+
+stats: impl_stats.json
+	@$(PYTHON) ./scripts/print_stats.py ./impl_stats.json
+
+$(PROJECT_DIR)/$(PROJECT_NAME).runs/impl_1/board.bit: export VIVADO_PROJECT_XPR=$(PROJECT_DIR)/$(PROJECT_NAME).xpr
+$(PROJECT_DIR)/$(PROJECT_NAME).runs/impl_1/board.bit: export VIVADO_JOBS=$(CORECOUNT)
+$(PROJECT_DIR)/$(PROJECT_NAME).runs/impl_1/board.bit: $(PROJECT_DIR)/$(PROJECT_NAME).runs/impl_1/board_routed.dcp | validate_vivado_presence
+	@vivado -mode batch -nolog -nojournal -notrace -source scripts/bitstream.tcl
+
+bitstream: $(PROJECT_DIR)/$(PROJECT_NAME).runs/impl_1/board.bit
+	@cp $(PROJECT_DIR)/$(PROJECT_NAME).runs/impl_1/board.bit ./

@@ -42,7 +42,7 @@ Any components ancillary to or used by pipeline stages. This includes the forwar
 
 Pipeline stages. These are combinational, save for those that interact with memory (fetch and memory, specifically).
 
-### `src/basys3`
+### `src/board`
 
 Basys3-specific files. This defines the component used for BRAM-backed memory (noting this is shared between instructions and data to avoid Vivado optimizing the register file).
 
@@ -50,14 +50,22 @@ Basys3-specific files. This defines the component used for BRAM-backed memory (n
 
 Simulation-specific sources. These include all test benches, and any packages defining procedures, functions, or types used only in testing.
 
-### `sim/basic`
+### `sim/basic/basic.vhd`
 
 Basic tests of instructions, including hazard handling.
 
+### `sim/basic/control_flow.vhd`
+
+More complicated tests of control flow instructions, including dealing with hazards that necessitate stalling as opposed to forwarding.
+
 ### `sim/exceptions`
 
-Testing of exceptions. These are triggered by certain conditions, as defined by RISC-V.
+(eventual) Testing of exceptions. These are triggered by certain conditions, as defined by RISC-V.
 
 ### `sim/uart`
 
 Contains (eventual) tests of the UART interface exposed by the core.
+
+### `scripts/`
+
+TCL scripts for driving Vivado. Each of these performs the steps of simulation, "implementation" (placing and routing), and bitstream generation that Vivado ordinarily does graphically, but using scripts instead to both allow compilation without using Vivado's sub-optimal interface and to allow CI runners to build a bitstream file.
