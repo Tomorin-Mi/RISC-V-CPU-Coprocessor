@@ -10,7 +10,7 @@
 
 proc getenv {name} {
     if {![info exists ::env($name)]} {
-        error "Environment variable '$name' not set. Aborting."
+        error "Environment variable $name not set. Aborting."
     }
 
     return $::env($name)

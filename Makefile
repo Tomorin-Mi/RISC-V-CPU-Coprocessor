@@ -6,6 +6,7 @@ DESIGN_SRCS := $(shell find src -type f -name *.vhd)
 CONSTR_SRCS := $(shell find constr -type f -name *.xdc)
 PROJECT_DIR := ./vivado
 PROJECT_NAME := 3211_design_project
+PROJECT_TOP_LEVEL_ENTITY := board
 
 .PHONY: help test verify eject build clean synth impl stats bitstream validate_vivado_presence
 
@@ -74,12 +75,12 @@ clean:
 	@echo "Cleaning Vivado files..."
 	rm -rf vivado .Xil impl_stats.json board.bit
 
-$(PROJECT_DIR)/.did_eject_$(PROJECT_NAME).xpr: export VIVADO_PROJECT_NAME=$(PROJECT_NAME)
-$(PROJECT_DIR)/.did_eject_$(PROJECT_NAME).xpr: export VIVADO_PROJECT_DIRECTORY=$(PROJECT_DIR)
-$(PROJECT_DIR)/.did_eject_$(PROJECT_NAME).xpr: export VIVADO_PART_NAME=xc7a35tcpg236-1
-$(PROJECT_DIR)/.did_eject_$(PROJECT_NAME).xpr: export TOP_LEVEL_MODULE_NAME=board
-$(PROJECT_DIR)/.did_eject_$(PROJECT_NAME).xpr: export VIVADO_DESIGN_SRC_ROOT=./src
-$(PROJECT_DIR)/.did_eject_$(PROJECT_NAME).xpr: export VIVADO_CONSTR_SRC_ROOT=./constr
+$(PROJECT_DIR)/.did_eject_$(PROJECT_NAME): export VIVADO_PROJECT_NAME=$(PROJECT_NAME)
+$(PROJECT_DIR)/.did_eject_$(PROJECT_NAME): export VIVADO_PROJECT_DIRECTORY=$(PROJECT_DIR)
+$(PROJECT_DIR)/.did_eject_$(PROJECT_NAME): export VIVADO_PART_NAME=xc7a35tcpg236-1
+$(PROJECT_DIR)/.did_eject_$(PROJECT_NAME): export TOP_LEVEL_MODULE_NAME=$(PROJECT_TOP_LEVEL_ENTITY)
+$(PROJECT_DIR)/.did_eject_$(PROJECT_NAME): export VIVADO_DESIGN_SRC_ROOT=./src
+$(PROJECT_DIR)/.did_eject_$(PROJECT_NAME): export VIVADO_CONSTR_SRC_ROOT=./constr
 $(PROJECT_DIR)/.did_eject_$(PROJECT_NAME): $(SOURCES) | validate_vivado_presence
 	@vivado -mode batch -nolog -nojournal -notrace -source scripts/eject.tcl
 	@touch $@
@@ -91,25 +92,25 @@ $(PROJECT_DIR)/$(PROJECT_NAME).runs/synth_1/__synthesis_is_complete__: $(PROJECT
 
 synth: $(PROJECT_DIR)/$(PROJECT_NAME).runs/synth_1/__synthesis_is_complete__
 
-$(PROJECT_DIR)/$(PROJECT_NAME).runs/impl_1/board_routed.dcp: export VIVADO_PROJECT_XPR=$(PROJECT_DIR)/$(PROJECT_NAME).xpr
-$(PROJECT_DIR)/$(PROJECT_NAME).runs/impl_1/board_routed.dcp: export VIVADO_JOBS=$(CORECOUNT)
-$(PROJECT_DIR)/$(PROJECT_NAME).runs/impl_1/board_routed.dcp: $(PROJECT_DIR)/$(PROJECT_NAME).runs/synth_1/__synthesis_is_complete__ | validate_vivado_presence
+$(PROJECT_DIR)/$(PROJECT_NAME).runs/impl_1/$(PROJECT_TOP_LEVEL_ENTITY)_routed.dcp: export VIVADO_PROJECT_XPR=$(PROJECT_DIR)/$(PROJECT_NAME).xpr
+$(PROJECT_DIR)/$(PROJECT_NAME).runs/impl_1/$(PROJECT_TOP_LEVEL_ENTITY)_routed.dcp: export VIVADO_JOBS=$(CORECOUNT)
+$(PROJECT_DIR)/$(PROJECT_NAME).runs/impl_1/$(PROJECT_TOP_LEVEL_ENTITY)_routed.dcp: $(PROJECT_DIR)/$(PROJECT_NAME).runs/synth_1/__synthesis_is_complete__ | validate_vivado_presence
 	@vivado -mode batch -nolog -nojournal -notrace -source scripts/impl.tcl
 	touch $@
 
-impl: $(PROJECT_DIR)/$(PROJECT_NAME).runs/impl_1/board_routed.dcp
+impl: $(PROJECT_DIR)/$(PROJECT_NAME).runs/impl_1/$(PROJECT_TOP_LEVEL_ENTITY)_routed.dcp
 
 impl_stats.json: export VIVADO_PROJECT_XPR=$(PROJECT_DIR)/$(PROJECT_NAME).xpr
-impl_stats.json: $(PROJECT_DIR)/$(PROJECT_NAME).runs/impl_1/board_routed.dcp
+impl_stats.json: $(PROJECT_DIR)/$(PROJECT_NAME).runs/impl_1/$(PROJECT_TOP_LEVEL_ENTITY)_routed.dcp
 	@vivado -mode batch -nolog -nojournal -notrace -source scripts/stats.tcl
 
 stats: impl_stats.json
 	@$(PYTHON) ./scripts/print_stats.py ./impl_stats.json
 
-$(PROJECT_DIR)/$(PROJECT_NAME).runs/impl_1/board.bit: export VIVADO_PROJECT_XPR=$(PROJECT_DIR)/$(PROJECT_NAME).xpr
-$(PROJECT_DIR)/$(PROJECT_NAME).runs/impl_1/board.bit: export VIVADO_JOBS=$(CORECOUNT)
-$(PROJECT_DIR)/$(PROJECT_NAME).runs/impl_1/board.bit: $(PROJECT_DIR)/$(PROJECT_NAME).runs/impl_1/board_routed.dcp | validate_vivado_presence
+$(PROJECT_DIR)/$(PROJECT_NAME).runs/impl_1/$(PROJECT_TOP_LEVEL_ENTITY).bit: export VIVADO_PROJECT_XPR=$(PROJECT_DIR)/$(PROJECT_NAME).xpr
+$(PROJECT_DIR)/$(PROJECT_NAME).runs/impl_1/$(PROJECT_TOP_LEVEL_ENTITY).bit: export VIVADO_JOBS=$(CORECOUNT)
+$(PROJECT_DIR)/$(PROJECT_NAME).runs/impl_1/$(PROJECT_TOP_LEVEL_ENTITY).bit: $(PROJECT_DIR)/$(PROJECT_NAME).runs/impl_1/$(PROJECT_TOP_LEVEL_ENTITY)_routed.dcp | validate_vivado_presence
 	@vivado -mode batch -nolog -nojournal -notrace -source scripts/bitstream.tcl
 
-bitstream: $(PROJECT_DIR)/$(PROJECT_NAME).runs/impl_1/board.bit
-	@cp $(PROJECT_DIR)/$(PROJECT_NAME).runs/impl_1/board.bit ./
+bitstream: $(PROJECT_DIR)/$(PROJECT_NAME).runs/impl_1/$(PROJECT_TOP_LEVEL_ENTITY).bit
+	@cp $(PROJECT_DIR)/$(PROJECT_NAME).runs/impl_1/$(PROJECT_TOP_LEVEL_ENTITY).bit ./
