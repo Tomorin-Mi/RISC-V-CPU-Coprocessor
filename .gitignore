@@ -1,2 +1,12 @@
+# MacOS directory clutter
 .DS_Store
+
+# VUnit compiled files
 vunit_out/
+
+# Generated Vivado files and Xilinx pollution
+vivado/
+.Xil/
+-source*
+impl_stats.json
+board.bit

@@ -22,7 +22,10 @@ entity register_file is
 end entity;
 
 architecture rtl of register_file is
+    attribute DONT_TOUCH : boolean;
+    
     signal regfile_arr : regfile_arr_t := (others => (others => '0'));
+    attribute DONT_TOUCH of regfile_arr : signal is true;
 begin
     reg_writes: process (clk, rst) begin
         if rst = '1' then
