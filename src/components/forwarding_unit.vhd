@@ -89,8 +89,9 @@ begin
         end if;
     end process;
     
-    -- Operand 2 is meaningless for I, J, and U instructions.
-    operand_2_relevant <= '1' when ex_insn_type /= J and ex_insn_type /= U and ex_insn_type /= I else '0';
+    -- Operand 2 is meaningless or not a register for I, J, and U instructions. It is relevant for stores,
+    -- but in that instance it is as the write value and forwarded separately below.
+    operand_2_relevant <= '1' when ex_insn_type /= J and ex_insn_type /= U and ex_insn_type /= I and ex_insn_type /= S else '0';
     process (
         mem_valid,
         operand_2_relevant,
