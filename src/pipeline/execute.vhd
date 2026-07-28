@@ -123,6 +123,7 @@ begin
                 -- already obtained in decode and hence can be forwarded lazily in an
                 -- extra register.
                 
+                assert false report "Store! Setting register_write_value to " & to_hstring(unsigned(operand_1) + unsigned(operand_2)) & " from appends " & to_hstring(unsigned(operand_1)) & " and " & to_hstring(unsigned(operand_2)) severity warning;
                 register_write_value <= std_logic_vector(unsigned(operand_1) + unsigned(operand_2));
             when B =>
                 -- Branch instruction, also no write value.

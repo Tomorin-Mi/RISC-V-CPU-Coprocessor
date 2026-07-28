@@ -74,6 +74,8 @@ clean:
 	rm -rf vunit_out
 	@echo "Cleaning Vivado files..."
 	rm -rf vivado .Xil impl_stats.json board.bit
+	@echo "Cleaning RISC-V build artifacts..."
+	$(MAKE) -C programs clean
 
 $(PROJECT_DIR)/.did_eject_$(PROJECT_NAME): export VIVADO_PROJECT_NAME=$(PROJECT_NAME)
 $(PROJECT_DIR)/.did_eject_$(PROJECT_NAME): export VIVADO_PROJECT_DIRECTORY=$(PROJECT_DIR)
@@ -114,3 +116,7 @@ $(PROJECT_DIR)/$(PROJECT_NAME).runs/impl_1/$(PROJECT_TOP_LEVEL_ENTITY).bit: $(PR
 
 bitstream: $(PROJECT_DIR)/$(PROJECT_NAME).runs/impl_1/$(PROJECT_TOP_LEVEL_ENTITY).bit
 	@cp $(PROJECT_DIR)/$(PROJECT_NAME).runs/impl_1/$(PROJECT_TOP_LEVEL_ENTITY).bit ./
+
+compile_tests:
+	$(MAKE) -C programs
+	@$(PYTHON) programs/marshal.py

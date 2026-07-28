@@ -10,3 +10,8 @@ vivado/
 -source*
 impl_stats.json
 board.bit
+
+# Generated assembly/C code and build files
+programs/*/*/*.o
+programs/*/*/*.bin
+programs/*/*/boot
