@@ -26,7 +26,7 @@ entity core is
         -- memory/coproc/IO interconnect (src/components/memory_io_interconnect.vhd
         -- on that branch) instead of a raw second DMEM port here:
         coproc_mem_addr       : out std_logic_vector (REGISTER_WIDTH - 1 downto 0);
-        coproc_mem_read_data  : in  std_logic_vector (7 downto 0);
+        coproc_mem_read_data  : in  std_logic_vector (7 downto 0) := (others => '0');
         coproc_mem_write_en   : out std_logic;
         coproc_mem_write_data : out std_logic_vector (7 downto 0)
     );
