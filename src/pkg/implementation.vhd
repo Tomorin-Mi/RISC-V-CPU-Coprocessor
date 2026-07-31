@@ -27,9 +27,10 @@ package implementation is
     --      - [0x80000000-0xC0000000) - Program ROM. Stores to here cause exceptions.
     --      - [0xC0000000-0xFFFFFFFF] - Program RAM. Readable and writable.
 
-    -- Reset vector - this is what the PC is set to on reset.
+    -- Reset vector - this is what the PC is set to on reset, and also defines the start of IMEM.
     constant RESET_VECTOR : std_logic_vector (REGISTER_WIDTH - 1 downto 0) := X"80000000";
-    constant MEMORY_START : std_logic_vector (REGISTER_WIDTH - 1 downto 0) := X"C0000000";
+    constant IMEM_START : std_logic_vector (REGISTER_WIDTH - 1 downto 0) := RESET_VECTOR;
+    constant MEMORY_START : std_logic_vector (REGISTER_WIDTH - 1 downto 0) := X"F0000000";
     constant IO_BASE : std_logic_vector (REGISTER_WIDTH - 1 downto 0) := X"00004000";
 
     -- IO registers
@@ -44,7 +45,7 @@ package implementation is
     type instructions_t is array (natural range <>) of std_logic_vector(31 downto 0);
 
     -- RAM size. We're using BRAMs for memory, and hence this is limited to the puny xc7a35t's ~219KiB of BRAM.
-    constant MEMORY_SIZE : positive := 1024;
+    constant MEMORY_SIZE : positive := 196608;
 
     type memory_op_width_t is (
         BYTE,

@@ -37,4 +37,22 @@ package assignment is
     constant OP_VADD : funct3_t := "000";
     constant OP_VSCALE : funct3_t := "001";
     constant OP_VCLIP : funct3_t := "010";
+
+    -- Instruction memory initializer for the benchmark that does not use the co-processor.
+    constant SYNTH_IMEM_SIZE_LIM : natural := 65536;
+    type imem_init_vec_t is array (natural range <>) of std_logic_vector (7 downto 0);
+
+    constant imem_init_bench_no_coproc : imem_init_vec_t := (
+        X"00",
+        X"00",
+        X"00",
+        X"00"
+    );
+
+    constant imem_init_bench_coproc : imem_init_vec_t := (
+        X"00",
+        X"00",
+        X"00",
+        X"00"
+    );
 end package;
