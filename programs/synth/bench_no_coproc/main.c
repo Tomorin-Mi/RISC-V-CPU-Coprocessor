@@ -6,6 +6,10 @@
 // We finally arrive at the benchmark program! This makes use of structs and a few other fun to debug data structures,
 // hence why we do it last.
 
+// NOTE: If you declare any global variables, you must do so either as constants (with const pre-pended) or without initial
+// values. If you don't do this, then C will expect that DMEM has been pre-loaded with those values, which is not permitted
+// and will be discarded when you load it to the Basys3.
+
 #include <stdint.h>
 
 #define MARK_LEN 5
