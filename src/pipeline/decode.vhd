@@ -9,6 +9,7 @@ use ieee.numeric_std.all;
 
 use work.riscv.all;
 use work.implementation.all;
+use work.functions.all;
 
 entity decode is
     port (
@@ -57,34 +58,6 @@ entity decode is
 end decode;
 
 architecture behavioural of decode is
-    -- Sign extension.
-    -- TODO put this in a package so it can be unit tested and re-used in MEM for loads.
-    function sign_extend(
-            src : std_logic_vector;
-            dst_width : integer
-            ) return std_logic_vector is
-            variable extended : std_logic_vector (dst_width - 1 downto 0) := (others => '0');
-            -- Avoids an annoying GHDL error regarding the ambiguous direction of src.
-            variable source : std_logic_vector (src'length - 1 downto 0) := src;
-        begin
-            -- Helpfully this will also fail any VUnit tests that run this.
-            assert (src'length < dst_width)
-                report "sign_extend called with source greater than destination"
-                severity error;
-
-        if source'length = 1 then
-            extended := (others => source(0));
-        else
-            extended(source'length - 2 downto 0) := source(source'high - 1 downto source'low);
-
-            for i in 0 to extended'length - source'length loop
-                extended(extended'length - 1 - i) := source(source'high);
-            end loop;
-        end if;
-
-        return extended;
-    end function;
-
     signal bc_effective_operand_1 : std_logic_vector (REGISTER_WIDTH - 1 downto 0);
     signal bc_effective_operand_2 : std_logic_vector (REGISTER_WIDTH - 1 downto 0);
 
