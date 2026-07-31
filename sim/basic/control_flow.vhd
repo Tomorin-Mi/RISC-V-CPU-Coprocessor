@@ -73,13 +73,21 @@ begin
 
     imem_proc: process (imem_addr, instr_mem_array)
         variable valid : std_logic := '0';
+        variable instruction_be : std_logic_vector(INSTRUCTION_WIDTH - 1 downto 0);
     begin
         valid := '1' when (0 <= unsigned(imem_addr(REGISTER_WIDTH - 2 downto 2)) and unsigned(imem_addr(REGISTER_WIDTH - 2 downto 2)) <= 63) else '0';
         -- imem_data <= emu_mem.get_memory((others => '0'));
         imem_valid <= valid;
 
         if ?? valid then
-            imem_data <= instr_mem_array(to_integer(unsigned(imem_addr(REGISTER_WIDTH - 2 downto 2))));
+            instruction_be := instr_mem_array(to_integer(unsigned(imem_addr(REGISTER_WIDTH - 2 downto 2))));
+
+            -- Swap endianess manually. We won't use the function to do this to avoid it simply testing that the endianess swapper is an involution
+            -- as opposed to actually checking if the processor is reading LE correctly.
+            imem_data(31 downto 24) <= instruction_be(7 downto 0);
+            imem_data(23 downto 16) <= instruction_be(15 downto 8);
+            imem_data(15 downto 8)  <= instruction_be(23 downto 16);
+            imem_data(7 downto 0)   <= instruction_be(31 downto 24);
         else
             imem_data <= (others => '0');
         end if;

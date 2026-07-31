@@ -85,13 +85,12 @@ begin
         imem_valid <= valid;
 
         if ?? valid then
-            -- Since we read IMEM in as big endian, we'll swap that here.
-            -- TODO fetch needs to perform an endianess swap!
             base_idx := to_integer(unsigned(imem_addr(REGISTER_WIDTH - 2 downto 0)));
-            imem_data(7 downto 0) <= instr_mem_array(base_idx);
-            imem_data(15 downto 8) <= instr_mem_array(base_idx + 1);
-            imem_data(23 downto 16) <= instr_mem_array(base_idx + 2);
-            imem_data(31 downto 24) <= instr_mem_array(base_idx + 3);
+
+            imem_data(31 downto 24) <= instr_mem_array(base_idx);
+            imem_data(23 downto 16) <= instr_mem_array(base_idx + 1);
+            imem_data(15 downto 8)  <= instr_mem_array(base_idx + 2);
+            imem_data(7 downto 0)   <= instr_mem_array(base_idx + 3);
         else
             imem_data <= (others => '0');
         end if;
