@@ -17,6 +17,8 @@ entity board is
         clk : in std_logic;
         -- Miscellaneous IO.
         btnC : in std_logic;
+        btnU : in std_logic;
+        btnD : in std_logic;
         sw : in std_logic_vector (15 downto 0);
         led : out std_logic_vector (15 downto 0);
         -- 7-Segment display.
@@ -30,19 +32,22 @@ entity board is
 end entity;
 
 architecture structural of board is
-    component adder is
-        port (
-            i0, i1 : in std_logic;
-            ic : in std_logic;
-            s, co : out std_logic
-        );
-    end component;
 begin
-    adder_inst: adder port map (
-        i0 => sw(0),
-        i1 => sw(1),
-        ic => sw(2),
-        s => led(0),
-        co => led(1)
-    );
+    io_top_inst: entity work.basys3_top
+        port map (
+            clk => clk,
+
+            reset_button => btnC,
+            run_button => btnU,
+            step_button => btnD,
+
+            switches => sw,
+            leds => led,
+
+            anode => an,
+            segment => seg,
+            decimal_point => dp
+        );
+
+    RsTx <= '1';
 end architecture;
