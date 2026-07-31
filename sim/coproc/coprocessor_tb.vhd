@@ -75,6 +75,7 @@ architecture tb of coprocessor_tb is
     signal mem_write_en : std_logic;
     type byte_vec_t is array (natural range <>) of natural range 0 to 255;
 
+    
     function abs_addr (offset : natural) return std_logic_vector is
     begin
         return std_logic_vector(unsigned(MEMORY_START) + offset);
@@ -161,6 +162,7 @@ begin
         procedure issue (
             operation : funct3_t;
             src_off : natural;
+            -- this is so we can accpet a number for scaling or b register address
             b : std_logic_vector (REGISTER_WIDTH - 1 downto 0);
             dst_off : natural
         ) is
@@ -217,10 +219,10 @@ begin
                 issue(OP_VADD, OFF_B, abs_addr(OFF_C), OFF_A);
                 check_vector(OFF_A, expected, "vadd_basic");
 
-            elsif run("vadd_zero_zero") then
+            elsif run("vadd_zero") then
                 for i in 0 to VEC_LEN - 1 loop
-                    mem_store(OFF_B + i, 7*i);
-                    expected(i) := 7*i;
+                    mem_store(OFF_B + i, i);
+                    expected(i) := i;
                 end loop;
                 fill_vector(OFF_C, 0);
 
@@ -230,8 +232,8 @@ begin
             elsif run("vadd_same") then
                 --B and C are the same
                 for i in 0 to VEC_LEN - 1 loop
-                    mem_store(OFF_B + i, 3*i);
-                    expected(i) := 6*i;
+                    mem_store(OFF_B + i, i);
+                    expected(i) := 2*i;
                 end loop;
 
                 issue(OP_VADD, OFF_B, abs_addr(OFF_B), OFF_A);
