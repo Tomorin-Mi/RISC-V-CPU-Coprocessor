@@ -23,6 +23,10 @@
 // Max grade
 #define MAX_TOTAL 100
 
+// Memory-mapped byte registers for the 16-bit seven-segment value.
+#define IO_SEGOUT_LO_ADDR 0x00004001
+#define IO_SEGOUT_HI_ADDR 0x00004002
+
 
 typedef struct {
     uint8_t ID;
@@ -167,6 +171,20 @@ int main(void) {
 
     // Save the final average in DMEM.
     benchmark_average = average;
+
+    // STEP 5: Display the average total mark using memory-mapped I/O.
+    //
+    // These are volatile pointers because writes to these addresses control
+    // hardware and must not be removed or reordered by the compiler.
+    volatile uint8_t *const sevenseg_low =
+        (volatile uint8_t *)(uintptr_t)IO_SEGOUT_LO_ADDR;
+
+    volatile uint8_t *const sevenseg_high =
+        (volatile uint8_t *)(uintptr_t)IO_SEGOUT_HI_ADDR;
+
+    // Write the low byte first and the high byte last.
+    *sevenseg_low = (uint8_t)(average & 0xFF);
+    *sevenseg_high = (uint8_t)(average >> 8);
 
 
     // TODO don't do this - this is only to validate that the code works.
