@@ -14,8 +14,8 @@
 
 #define MARK_LEN 5
 
-// Temporarily use the eight records from Table 1.
-#define NUM_STUDENT_RECORDS 8
+// The benchmark processes 100 raw student records.
+#define NUM_STUDENT_RECORDS 100
 
 // Represent an empty field
 #define EMPTY_MARK (-1)
@@ -54,9 +54,108 @@ volatile processed_student_t processed_students[NUM_STUDENT_RECORDS];
 volatile uint8_t processed_student_count;
 volatile uint16_t benchmark_average;
 
-// Raw dataset from Table 1.
-// EMPTY_MARK represents the blank M5 field in the second record.
-const student_t students[NUM_STUDENT_RECORDS] = {
+// Fixed, sorted benchmark dataset containing 100 raw records.
+// Negative marks represent empty fields.
+const student_t students[] = {
+    { .ID = 0x20, .records = { 4,  7, 10, 15, 18} },
+    { .ID = 0x21, .records = { 7, 12, 17, 26,  0} },
+    { .ID = 0x22, .records = {10, 17, 24,  6, 13} },
+    { .ID = 0x23, .records = {13, 22,  0, 17, 26} },
+    { .ID = 0x24, .records = {16, 27,  7, 28,  8} },
+    { .ID = 0x25, .records = {19,  1, 14,  8, 21} },
+    { .ID = 0x26, .records = {22,  6, 21, 19,  3} },
+    { .ID = 0x27, .records = {25, 11, 28, EMPTY_MARK, 16} },
+    { .ID = 0x28, .records = {28, EMPTY_MARK, 4, 10, 29} },
+    { .ID = 0x29, .records = { 0, 21, 11, 21, 11} },
+    { .ID = 0x2A, .records = { 3, 26, 18,  1, 24} },
+    { .ID = 0x2B, .records = { 6,  0, 25, 12,  6} },
+    { .ID = 0x2C, .records = { 9,  5,  1, 23, 19} },
+    { .ID = 0x2D, .records = {12, 10,  8,  3,  1} },
+    { .ID = 0x2E, .records = {15, 15, 15, 14, 14} },
+    { .ID = 0x2F, .records = {18, 20, 22, 25, 27} },
+
+    { .ID = 0x30, .records = {21, 25, 29,  5,  9} },
+    { .ID = 0x31, .records = {24, 30,  5, 16, 22} },
+    { .ID = 0x32, .records = {27, EMPTY_MARK, 12, 27, 4} },
+    { .ID = 0x33, .records = {30,  9, 19,  7, 17} },
+    { .ID = 0x34, .records = { 2, 14, 26, EMPTY_MARK, 30} },
+    { .ID = 0x35, .records = { 5, 19,  2, 29, 12} },
+    { .ID = 0x36, .records = { 8, 24,  9,  9, 25} },
+    { .ID = 0x37, .records = {11, 29, 16, 20,  7} },
+    { .ID = 0x38, .records = {14,  3, 23,  0, 20} },
+    { .ID = 0x39, .records = {17,  8, 30, 11,  2} },
+    { .ID = 0x3A, .records = {20, 13,  6, 22, 15} },
+    { .ID = 0x3B, .records = {23, 18, 13,  2, 28} },
+    { .ID = 0x3C, .records = {26, EMPTY_MARK, 20, 13, 10} },
+    { .ID = 0x3D, .records = {29, 28, 27, 24, 23} },
+    { .ID = 0x3E, .records = { 1,  2,  3,  4,  5} },
+    { .ID = 0x3F, .records = { 4,  7, 10, 15, 18} },
+
+    { .ID = 0x40, .records = { 7, 12, 17, 26,  0} },
+    { .ID = 0x41, .records = {10, 17, 24, EMPTY_MARK, 13} },
+    { .ID = 0x42, .records = {13, 22,  0, 17, 26} },
+    { .ID = 0x43, .records = {16, 27,  7, 28,  8} },
+    { .ID = 0x44, .records = {19,  1, 14,  8, 21} },
+    { .ID = 0x45, .records = {22,  6, 21, 19,  3} },
+    { .ID = 0x46, .records = {25, EMPTY_MARK, 28, 30, 16} },
+    { .ID = 0x47, .records = {28, 16,  4, 10, 29} },
+    { .ID = 0x48, .records = { 0, 21, 11, 21, 11} },
+    { .ID = 0x49, .records = { 3, 26, 18,  1, 24} },
+    { .ID = 0x4A, .records = { 6,  0, 25, 12,  6} },
+    { .ID = 0x4B, .records = { 9,  5,  1, 23, 19} },
+    { .ID = 0x4C, .records = {12, 10,  8,  3,  1} },
+    { .ID = 0x4D, .records = {15, 15, 15, 14, 14} },
+    { .ID = 0x4E, .records = {18, 20, 22, EMPTY_MARK, 27} },
+    { .ID = 0x4F, .records = {21, 25, 29,  5,  9} },
+
+    { .ID = 0x50, .records = {24, EMPTY_MARK, 5, 16, 22} },
+    { .ID = 0x51, .records = {27,  4, 12, 27,  4} },
+    { .ID = 0x52, .records = {30,  9, 19,  7, 17} },
+    { .ID = 0x53, .records = { 2, 14, 26, 18, 30} },
+    { .ID = 0x54, .records = { 5, 19,  2, 29, 12} },
+    { .ID = 0x55, .records = { 8, 24,  9,  9, 25} },
+    { .ID = 0x56, .records = {11, 29, 16, 20,  7} },
+    { .ID = 0x57, .records = {14,  3, 23,  0, 20} },
+    { .ID = 0x58, .records = {17,  8, 30, 11,  2} },
+    { .ID = 0x59, .records = {20, 13,  6, 22, 15} },
+    { .ID = 0x5A, .records = {23, EMPTY_MARK, 13, 2, 28} },
+    { .ID = 0x5B, .records = {26, 23, 20, EMPTY_MARK, 10} },
+    { .ID = 0x5C, .records = {29, 28, 27, 24, 23} },
+    { .ID = 0x5D, .records = { 1,  2,  3,  4,  5} },
+    { .ID = 0x5E, .records = { 4,  7, 10, 15, 18} },
+    { .ID = 0x5F, .records = { 7, 12, 17, 26,  0} },
+
+    { .ID = 0x60, .records = {10, 17, 24,  6, 13} },
+    { .ID = 0x61, .records = {13, 22,  0, 17, 26} },
+    { .ID = 0x62, .records = {16, 27,  7, 28,  8} },
+    { .ID = 0x63, .records = {19,  1, 14,  8, 21} },
+    { .ID = 0x64, .records = {22, EMPTY_MARK, 21, 19, 3} },
+    { .ID = 0x65, .records = {25, 11, 28, 30, 16} },
+    { .ID = 0x66, .records = {28, 16,  4, 10, 29} },
+    { .ID = 0x67, .records = { 0, 21, 11, 21, 11} },
+    { .ID = 0x68, .records = { 3, 26, 18, EMPTY_MARK, 24} },
+    { .ID = 0x69, .records = { 6,  0, 25, 12,  6} },
+    { .ID = 0x6A, .records = { 9,  5,  1, 23, 19} },
+    { .ID = 0x6B, .records = {12, 10,  8,  3,  1} },
+    { .ID = 0x6C, .records = {15, 15, 15, 14, 14} },
+    { .ID = 0x6D, .records = {18, 20, 22, 25, 27} },
+    { .ID = 0x6E, .records = {21, EMPTY_MARK, 29, 5, 9} },
+    { .ID = 0x6F, .records = {24, 30,  5, 16, 22} },
+
+    { .ID = 0x70, .records = {27,  4, 12, 27,  4} },
+    { .ID = 0x71, .records = {30,  9, 19,  7, 17} },
+    { .ID = 0x72, .records = { 2, 14, 26, 18, 30} },
+    { .ID = 0x73, .records = { 5, 19,  2, 29, 12} },
+    { .ID = 0x74, .records = { 8, 24,  9,  9, 25} },
+    { .ID = 0x75, .records = {11, 29, 16, EMPTY_MARK, 7} },
+    { .ID = 0x76, .records = {14,  3, 23,  0, 20} },
+    { .ID = 0x77, .records = {17,  8, 30, 11,  2} },
+    { .ID = 0x78, .records = {20, EMPTY_MARK, 6, 22, 15} },
+    { .ID = 0x79, .records = {23, 18, 13,  2, 28} },
+    { .ID = 0x7A, .records = {26, 23, 20, 13, 10} },
+    { .ID = 0x7B, .records = {29, 28, 27, 24, 23} },
+
+    // Eight records from the assignment's Table 1.
     { .ID = 0x8A, .records = {15,  8,  9, 20, 45} },
     { .ID = 0x8C, .records = {12,  9,  6, 15, EMPTY_MARK} },
     { .ID = 0x8D, .records = {15, 10, 10, 18, 55} },
@@ -66,6 +165,11 @@ const student_t students[NUM_STUDENT_RECORDS] = {
     { .ID = 0x93, .records = {20, 10, 10, 15, 30} },
     { .ID = 0x9C, .records = {10,  5,  6,  5, 25} }
 };
+
+_Static_assert(
+    sizeof(students) / sizeof(students[0]) == NUM_STUDENT_RECORDS,
+    "The raw benchmark dataset must contain exactly 100 records"
+);
 
 int main(void) {
 
