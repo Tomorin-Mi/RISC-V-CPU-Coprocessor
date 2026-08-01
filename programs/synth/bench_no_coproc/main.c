@@ -152,19 +152,33 @@ int main(void) {
         grand_total += processed_students[i].total;
     }
 
-    // We don't implement the multiplication extension in this project. Luckily,
-    // one of the dividends of using GCC is that it implements a software routine
-    // to handle this for us.
-    // grand_total /= NUM_STUDENT_RECORDS;
+    // RV32I has no hardware division instruction. Calculate the integer
+    // average using repeated subtraction so no external division routine
+    // is required during linking.
+    uint16_t average = 0;
+    uint32_t remainder = (uint32_t)grand_total;
+
+    if (processed_student_count > 0) {
+        while (remainder >= processed_student_count) {
+            remainder -= processed_student_count;
+            average++;
+        }
+    }
+
+    // Save the final average in DMEM.
+    benchmark_average = average;
+
 
     // TODO don't do this - this is only to validate that the code works.
     __asm volatile (
         "mv s2, %0\n\t"
         "mv s3, %1\n\t"
+        "mv s4, %2\n\t"
         :
-        : "r" (grand_total),
-        "r" (processed_student_count)
-        : "s2", "s3"
+        : "r" (average),
+        "r" (processed_student_count),
+        "r" (grand_total)
+        : "s2", "s3", "s4"
     );
 
     for (;;) {
