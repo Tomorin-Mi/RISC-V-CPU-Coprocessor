@@ -84,14 +84,19 @@ int main(void) {
         processed_students[i].total = 0;
     }
 
-    // STEP 2: Calculate the total mark of each record, requiring yet another array.
-    int totals[NUM_STUDENT_RECORDS];
-
+    // STEP 2: Sum the five marks for each record and cap the total at 100.
     for (int i = 0; i < NUM_STUDENT_RECORDS; i++) {
-        totals[i] = 0;
+        uint16_t total = 0;
+
         for (int j = 0; j < MARK_LEN; j++) {
-            totals[i] += processed_students[i].records[j];
+            total += processed_students[i].records[j];
         }
+
+        if (total > MAX_TOTAL) {
+            total = MAX_TOTAL; // Clipping
+        }
+
+        processed_students[i].total = (uint8_t)total;
     }
 
     // STEP 3: Remove duplicates. We will do this by the extremely lazy O(n^2) method to
@@ -106,7 +111,7 @@ int main(void) {
             }
 
             if (processed_students[i].ID == processed_students[j].ID) {
-                if (totals[i] > totals[j]) {
+                if (processed_students[i].total > processed_students[j].total) {
                     duplicate_flags[i] = 0;
                     duplicate_flags[j] = 1;
                 } else {
@@ -126,7 +131,7 @@ int main(void) {
             continue;
         }
 
-        grand_total += totals[i];
+        grand_total += processed_students[i].total;
     }
 
     // We don't implement the multiplication extension in this project. Luckily,
