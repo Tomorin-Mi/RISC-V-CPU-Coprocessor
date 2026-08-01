@@ -1,5 +1,5 @@
 // Benchmark Program
-//  - Written by z5488646 for the UNSW COMP3211 Design Project, 26T2.
+//  - Written by z5488646, z5535409 for the UNSW COMP3211 Design Project, 26T2.
 
 // Despite everything, it's still C.
 
@@ -13,44 +13,75 @@
 #include <stdint.h>
 
 #define MARK_LEN 5
-#define NUM_STUDENT_RECORDS 6
 
-// Returns the larger of the two values.
-static int max(int a, int b) {
-    return a > b ? a : b;
-}
+// Temporarily use the eight records from Table 1.
+#define NUM_STUDENT_RECORDS 8
+
+// Represent an empty field
+#define EMPTY_MARK (-1)
+
+// Max grade
+#define MAX_TOTAL 100
+
+
+typedef struct {
+    uint8_t ID;
+    int8_t records[MARK_LEN];
+} student_t;
+
+_Static_assert(
+    sizeof(student_t) == 6,
+    "student_t must contain exactly six bytes"
+);
+
 
 typedef struct {
     uint8_t ID;
     uint8_t records[MARK_LEN];
-} student_t;
+    uint8_t total;
+} processed_student_t;
 
-// Some bogus data. Hilariously, this entire file gets optimized out if it's compiled correctly.
+_Static_assert(
+    sizeof(processed_student_t) == 7,
+    "processed_student_t must contain exactly seven bytes"
+);
+
+volatile processed_student_t processed_students[NUM_STUDENT_RECORDS];
+volatile uint8_t processed_student_count;
+volatile uint16_t benchmark_average;
+
+// Raw dataset from Table 1.
+// EMPTY_MARK represents the blank M5 field in the second record.
 const student_t students[NUM_STUDENT_RECORDS] = {
-    { .ID = 1, .records = { 7, 20, 12, 5,  12} },
-    { .ID = 2, .records = {16,  1, 12,  8,  8} },
-    { .ID = 3, .records = {12,  3, 16, 20,  1} },
-    { .ID = 4, .records = { 9, 19,  2, 17, 19} },
-    { .ID = 5, .records = { 7, 17, 11, 4,  18} },
-    { .ID = 3, .records = {18,  8, 14, 18, 10} }
+    { .ID = 0x8A, .records = {15,  8,  9, 20, 45} },
+    { .ID = 0x8C, .records = {12,  9,  6, 15, EMPTY_MARK} },
+    { .ID = 0x8D, .records = {15, 10, 10, 18, 55} },
+    { .ID = 0x8F, .records = {10,  5,  7, 12, 45} },
+    { .ID = 0x91, .records = {10, 10,  0,  0,  0} },
+    { .ID = 0x91, .records = {10, 10, 11, 15, 40} },
+    { .ID = 0x93, .records = {20, 10, 10, 15, 30} },
+    { .ID = 0x9C, .records = {10,  5,  6,  5, 25} }
 };
 
 int main(void) {
 
-    // STEP 1: Replace empty fields with zero.
-
-    // Since we can't easily mark them as empty, any negative mark is an indication of
-    // an 'empty' grade. Before we do anything though, we need to copy the array of
-    // records out of the read only segment which it will get placed in and into DMEM
-    // so we can tinker with it.
-    student_t student_table[NUM_STUDENT_RECORDS];
-
+    // STEP 1: Copy the raw dataset from IMEM to DMEM and replace
+    // every negative mark, which represents an empty field, with zero.
     for (int i = 0; i < NUM_STUDENT_RECORDS; i++) {
-        student_table[i] = students[i];
+        processed_students[i].ID = students[i].ID;
 
         for (int j = 0; j < MARK_LEN; j++) {
-            student_table[i].records[j] = max(0, students[i].records[j]);
+            int8_t mark = students[i].records[j];
+
+            if (mark < 0) { // Enpty
+                processed_students[i].records[j] = 0;
+            } else {
+                processed_students[i].records[j] = (uint8_t)mark;
+            }
         }
+
+        // The total is calculated during STEP 2.
+        processed_students[i].total = 0;
     }
 
     // STEP 2: Calculate the total mark of each record, requiring yet another array.
@@ -59,7 +90,7 @@ int main(void) {
     for (int i = 0; i < NUM_STUDENT_RECORDS; i++) {
         totals[i] = 0;
         for (int j = 0; j < MARK_LEN; j++) {
-            totals[i] += student_table[i].records[j];
+            totals[i] += processed_students[i].records[j];
         }
     }
 
@@ -74,7 +105,7 @@ int main(void) {
                 continue;
             }
 
-            if (student_table[i].ID == student_table[j].ID) {
+            if (processed_students[i].ID == processed_students[j].ID) {
                 if (totals[i] > totals[j]) {
                     duplicate_flags[i] = 0;
                     duplicate_flags[j] = 1;
