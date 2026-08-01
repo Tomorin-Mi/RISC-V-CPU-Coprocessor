@@ -1,5 +1,5 @@
 -- Compiled or assembled code test bench.
---    - Written by z5488646 for the UNSW COMP3211 Design Project, 26T2.
+--    - Written by z5488646, z5535409 for the UNSW COMP3211 Design Project, 26T2.
 --
 -- This testbench runs programs derived from an actual assembler and/or C compiler,
 -- serving as a much more exhaustive test of the processor's functionality. Unlike
@@ -81,7 +81,7 @@ begin
         variable valid : std_logic := '0';
         variable base_idx : integer;
     begin
-        valid := '1' when (0 <= unsigned(imem_addr(REGISTER_WIDTH - 2 downto 0)) and unsigned(imem_addr(REGISTER_WIDTH - 2 downto 0)) <= INSTR_MEMORY_SIZE) else '0';
+        valid := '1' when unsigned(imem_addr(REGISTER_WIDTH - 2 downto 0)) <= INSTR_MEMORY_SIZE - 4 else '0';
         imem_valid <= valid;
 
         if ?? valid then
@@ -97,47 +97,76 @@ begin
         end if;
     end process;
 
-    dmem_proc: process (clk, rst, dmem_addr, dmem_write_en, dmem_write_data)
-        variable valid : boolean;
-        variable aligned : boolean;
+    dmem_proc: process (all)
+    variable dmem_ok, imem_ok, imem_region, aligned : boolean;
+    variable dmem_idx, imem_idx : integer;
     begin
-        valid := 0 <= unsigned(dmem_addr(REGISTER_WIDTH - 5 downto 0)) and unsigned(dmem_addr(REGISTER_WIDTH - 5 downto 0)) <= (DATA_MEMORY_SIZE - 1);
-        
-        -- Alignment check. Since we're taking that in as a natural number, we can helpfully
-        -- just use it as a bit mask.
-        aligned := (dmem_write_width = 1) or (dmem_write_width = 2 and dmem_addr(0) = '0') or (dmem_write_width = 4 and dmem_addr(1 downto 0) = "00");
+        dmem_idx := to_integer(unsigned(dmem_addr(REGISTER_WIDTH - 5 downto 0)));
+        imem_idx := to_integer(unsigned(dmem_addr(REGISTER_WIDTH - 2 downto 0)));
 
-        if valid then
-            dmem_data(31 downto 24) <= data_mem_array(to_integer(unsigned(dmem_addr(REGISTER_WIDTH - 5 downto 0)) + 0));
-            dmem_data(23 downto 16) <= data_mem_array(to_integer(unsigned(dmem_addr(REGISTER_WIDTH - 5 downto 0)) + 1));
-            dmem_data(15 downto 8) <= data_mem_array(to_integer(unsigned(dmem_addr(REGISTER_WIDTH - 5 downto 0)) + 2));
-            dmem_data(7 downto 0) <= data_mem_array(to_integer(unsigned(dmem_addr(REGISTER_WIDTH - 5 downto 0)) + 3));
+        imem_region := dmem_addr(31 downto 30) = "10";
+        dmem_ok := dmem_idx <= DATA_MEMORY_SIZE - 4;
+        imem_ok := imem_region and imem_idx <= INSTR_MEMORY_SIZE - 4;
+
+        aligned :=
+            dmem_write_width = 1 or
+            (dmem_write_width = 2 and dmem_addr(0) = '0') or
+            (dmem_write_width = 4 and dmem_addr(1 downto 0) = "00");
+
+        -- Read from IMEM for const data, otherwise read from DMEM.
+        if imem_ok then
+            dmem_data(31 downto 24) <= instr_mem_array(imem_idx);
+            dmem_data(23 downto 16) <= instr_mem_array(imem_idx + 1);
+            dmem_data(15 downto 8)  <= instr_mem_array(imem_idx + 2);
+            dmem_data(7 downto 0)   <= instr_mem_array(imem_idx + 3);
             dmem_valid <= '1';
+
+        elsif dmem_ok then
+            dmem_data(31 downto 24) <= data_mem_array(dmem_idx);
+            dmem_data(23 downto 16) <= data_mem_array(dmem_idx + 1);
+            dmem_data(15 downto 8)  <= data_mem_array(dmem_idx + 2);
+            dmem_data(7 downto 0)   <= data_mem_array(dmem_idx + 3);
+            dmem_valid <= '1';
+
         else
-            dmem_data <= (others => '0');
+            dmem_data  <= (others => '0');
             dmem_valid <= '0';
         end if;
 
+        -- Reset or write to DMEM.
         if rst = '1' then
             data_mem_array <= data_mem_array_reset;
+
         elsif rising_edge(clk) and dmem_write_en = '1' then
-            if aligned then
+            if imem_region then
+                assert false report "Attempted write to program ROM" severity error;
+
+            elsif not dmem_ok then
+                assert false report "Write outside simulated DMEM" severity error;
+
+            elsif not aligned then
+                assert false
+                    report "Misaligned write at " & to_hstring(unsigned(dmem_addr))
+                    severity warning;
+
+            else
                 case dmem_write_width is
                     when 4 =>
-                        data_mem_array(to_integer(unsigned(dmem_addr(REGISTER_WIDTH - 5 downto 0)) + 0)) <= dmem_write_data(31 downto 24);
-                        data_mem_array(to_integer(unsigned(dmem_addr(REGISTER_WIDTH - 5 downto 0)) + 1)) <= dmem_write_data(23 downto 16);
-                        data_mem_array(to_integer(unsigned(dmem_addr(REGISTER_WIDTH - 5 downto 0)) + 2)) <= dmem_write_data(15 downto 8);
-                        data_mem_array(to_integer(unsigned(dmem_addr(REGISTER_WIDTH - 5 downto 0)) + 3)) <= dmem_write_data(7 downto 0);
+                        data_mem_array(dmem_idx)     <= dmem_write_data(31 downto 24);
+                        data_mem_array(dmem_idx + 1) <= dmem_write_data(23 downto 16);
+                        data_mem_array(dmem_idx + 2) <= dmem_write_data(15 downto 8);
+                        data_mem_array(dmem_idx + 3) <= dmem_write_data(7 downto 0);
+
                     when 2 =>
-                        data_mem_array(to_integer(unsigned(dmem_addr(REGISTER_WIDTH - 5 downto 0)) + 0)) <= dmem_write_data(15 downto 8);
-                        data_mem_array(to_integer(unsigned(dmem_addr(REGISTER_WIDTH - 5 downto 0)) + 1)) <= dmem_write_data(7 downto 0);
+                        data_mem_array(dmem_idx)     <= dmem_write_data(15 downto 8);
+                        data_mem_array(dmem_idx + 1) <= dmem_write_data(7 downto 0);
+
                     when 1 =>
-                        data_mem_array(to_integer(unsigned(dmem_addr(REGISTER_WIDTH - 5 downto 0)) + 0)) <= dmem_write_data(7 downto 0);
+                        data_mem_array(dmem_idx) <= dmem_write_data(7 downto 0);
+
                     when others =>
-                        report "Emulated data memory encountered an invalid alignment value. This shouldn't be possible!" severity error;
+                        report "Invalid memory write width" severity error;
                 end case;
-            else
-                assert false report "Misaligned write! Offending address: " & to_hstring(unsigned(dmem_addr)) severity warning;
             end if;
         end if;
     end process;
@@ -242,6 +271,45 @@ begin
                     3524578,
                     "Register mismatch for x20 (incorrect result)"
                 );
+            end if;
+
+            if run("No-coprocessor benchmark works as expected") then
+                for i in 0 to BENCH_NO_COPROC_TEST_IMEM_INIT'length - 1 loop
+                    instr_mem_array(i) <= BENCH_NO_COPROC_TEST_IMEM_INIT(i);
+                end loop;
+
+                instr_mem_array(BENCH_NO_COPROC_TEST_IMEM_INIT'length to instr_mem_array'length - 1) <= (others => (others => '0'));
+
+                data_mem_array_reset <= (others => (others => '0'));
+                wait for 1 ps;
+
+                rst <= '1';
+                wait for CLOCK_PERIOD * 3;
+                wait until falling_edge(clk);
+                rst <= '0';
+
+                -- The final display write marks benchmark completion.
+                wait until
+                    dmem_write_en = '1' and dmem_addr = IO_SEGOUT_HI
+                    for CLOCK_PERIOD * 200000;
+
+                wait for CLOCK_PERIOD * 2;
+
+                -- 99 retained records and average 71 (0x0047).
+                check_equal(unsigned(data_mem_array(16#02BC#)), 99,
+                            "Incorrect retained record count");
+
+                check_equal(unsigned(data_mem_array(16#02BE#)), 16#47#,
+                            "Incorrect benchmark average low byte");
+
+                check_equal(unsigned(data_mem_array(16#02BF#)), 16#00#,
+                            "Incorrect benchmark average high byte");
+
+                check_equal(unsigned(data_mem_array(16#4001#)), 16#47#,
+                            "Incorrect display low byte");
+
+                check_equal(unsigned(data_mem_array(16#4002#)), 16#00#,
+                            "Incorrect display high byte");
             end if;
         end loop;
 
