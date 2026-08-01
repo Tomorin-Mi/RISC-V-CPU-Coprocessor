@@ -15,6 +15,11 @@ SIM_TEST_MAPPINGS = [
     {
         "test_token": "BENCH_NO_COPROC_TEST",
         "program_imem_path": "programs/synth/bench_no_coproc/boot.bin"
+    },
+    {
+        "test_token": "SENSORBENCH_CPU_TEST",
+        "program_imem_path":
+            "programs/synth/sensor_benchmark/sensor_benchmark_cpu.bin"
     }
 ]
 

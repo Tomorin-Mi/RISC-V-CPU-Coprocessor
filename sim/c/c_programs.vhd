@@ -333,6 +333,81 @@ begin
                 check_equal(unsigned(data_mem_array(16#02A7#)), 16#93#,
                             "Duplicate record was not removed");
             end if;
+
+            if run("Sensor benchmark CPU-only works as expected") then
+                -- Load SensorBench into instruction memory.
+                for i in 0 to SENSORBENCH_CPU_TEST_IMEM_INIT'length - 1 loop
+                    instr_mem_array(i) <=
+                        SENSORBENCH_CPU_TEST_IMEM_INIT(i);
+                end loop;
+
+                instr_mem_array(
+                    SENSORBENCH_CPU_TEST_IMEM_INIT'length
+                    to instr_mem_array'length - 1
+                ) <= (others => (others => '0'));
+
+                -- Zeroed switches select sensitivity x1.
+                data_mem_array_reset <= (others => (others => '0'));
+
+                wait for 1 ps;
+
+                rst <= '1';
+                wait for CLOCK_PERIOD * 3;
+                wait until falling_edge(clk);
+                rst <= '0';
+
+                -- Writing the upper seven-segment byte marks completion.
+                wait until
+                    dmem_write_en = '1' and dmem_addr = IO_SEGOUT_HI
+                    for CLOCK_PERIOD * 200000;
+
+                wait for CLOCK_PERIOD * 8;
+                wait until falling_edge(clk);
+
+                -- Seven-segment output contains alarm_count = 5.
+                check_equal(
+                    unsigned(data_mem_array(16#4001#)),
+                    5,
+                    "Incorrect SensorBench display low byte"
+                );
+
+                check_equal(
+                    unsigned(data_mem_array(16#4002#)),
+                    0,
+                    "Incorrect SensorBench display high byte"
+                );
+
+                -- Final benchmark results retained in saved registers.
+                check_equal(
+                    unsigned(reg_file_spy(18)),
+                    5,
+                    "Incorrect SensorBench alarm count in x18"
+                );
+
+                check_equal(
+                    unsigned(reg_file_spy(19)),
+                    1754,
+                    "Incorrect SensorBench risk sum in x19"
+                );
+
+                check_equal(
+                    unsigned(reg_file_spy(20)),
+                    unsigned'(X"E783FFE0"),
+                    "Incorrect SensorBench hash in x20"
+                );
+
+                check_equal(
+                    unsigned(reg_file_spy(21)),
+                    1,
+                    "SensorBench did not report PASS in x21"
+                );
+
+                check_equal(
+                    unsigned(reg_file_spy(22)),
+                    1,
+                    "Incorrect SensorBench sensitivity in x22"
+                );
+            end if;
         end loop;
 
         test_runner_cleanup(runner);
