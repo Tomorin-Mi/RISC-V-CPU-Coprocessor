@@ -310,6 +310,28 @@ begin
 
                 check_equal(unsigned(data_mem_array(16#4002#)), 16#00#,
                             "Incorrect display high byte");
+
+                -- Empty M5 for ID 0x8C becomes 0; total becomes 42.
+                check_equal(unsigned(data_mem_array(16#0290#)), 0,
+                            "Empty mark was not replaced with zero");
+
+                check_equal(unsigned(data_mem_array(16#0291#)), 42,
+                            "Incorrect total after replacing empty mark");
+
+                -- ID 0x8D totals 108, so it must be capped at 100.
+                check_equal(unsigned(data_mem_array(16#0298#)), 100,
+                            "Total mark was not capped at 100");
+
+                -- Duplicate ID 0x91: retain the record with total 86.
+                check_equal(unsigned(data_mem_array(16#02A0#)), 16#91#,
+                            "Incorrect retained duplicate ID");
+
+                check_equal(unsigned(data_mem_array(16#02A6#)), 86,
+                            "Did not retain the highest-scoring duplicate");
+
+                -- The following record should immediately be ID 0x93.
+                check_equal(unsigned(data_mem_array(16#02A7#)), 16#93#,
+                            "Duplicate record was not removed");
             end if;
         end loop;
 
