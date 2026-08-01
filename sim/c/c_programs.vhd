@@ -58,7 +58,7 @@ architecture tb of c_program_tb is
     signal dmem_write_width : natural range 1 to 4;
 
     -- Units of bytes
-    constant INSTR_MEMORY_SIZE : natural := 512;
+    constant INSTR_MEMORY_SIZE : natural := 4096;
     -- Units of bytes
     constant DATA_MEMORY_SIZE : natural := 196608;
 
