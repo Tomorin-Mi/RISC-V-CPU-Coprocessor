@@ -99,38 +99,56 @@ int main(void) {
         processed_students[i].total = (uint8_t)total;
     }
 
-    // STEP 3: Remove duplicates. We will do this by the extremely lazy O(n^2) method to
-    // avoid implementing a hash map.
+    // STEP 3: Remove duplicate IDs.
+    //
+    // The input records are sorted by ID, so records with the same ID
+    // always form one consecutive group. For each group, retain only
+    // the record with the highest total mark.
+    int read_index = 0;
+    int write_index = 0;
 
-    int duplicate_flags[NUM_STUDENT_RECORDS] = { 0 };
+    while (read_index < NUM_STUDENT_RECORDS) {
+        uint8_t current_ID = processed_students[read_index].ID;
+        int best_index = read_index;
+        int next_index = read_index + 1;
 
-    for (int i = 0; i < NUM_STUDENT_RECORDS; i++) {
-        for (int j = 0; j < i; j++) {
-            if (i == j) {
-                continue;
+        // Search the remainder of the current ID group.
+        while (next_index < NUM_STUDENT_RECORDS && processed_students[next_index].ID == current_ID) {
+            if (processed_students[next_index].total > processed_students[best_index].total) {
+                best_index = next_index;
             }
-
-            if (processed_students[i].ID == processed_students[j].ID) {
-                if (processed_students[i].total > processed_students[j].total) {
-                    duplicate_flags[i] = 0;
-                    duplicate_flags[j] = 1;
-                } else {
-                    duplicate_flags[i] = 1;
-                    duplicate_flags[j] = 0;
-                }
-            }
+            next_index++;
         }
+
+        if (write_index != best_index) {
+            processed_students[write_index] = processed_students[best_index];
+        }
+
+        write_index++;
+        read_index = next_index;
     }
 
-    // STEP 4: Take the average of the non-duplicated scores.
+    // Only the records before processed_student_count are valid.
+    processed_student_count = (uint8_t)write_index;
+
+    // Clear entries outside the valid processed dataset so removed
+    // records are not left as stale data in DMEM.
+    for (int i = write_index; i < NUM_STUDENT_RECORDS; i++) {
+        processed_students[i].ID = 0;
+
+        for (int j = 0; j < MARK_LEN; j++) {
+            processed_students[i].records[j] = 0;
+        }
+
+        processed_students[i].total = 0;
+    }
+
+    // STEP 4: Sum the totals of the retained records.
+    // The average is calculated in the next step.
 
     int grand_total = 0;
 
-    for (int i = 0; i < NUM_STUDENT_RECORDS; i++) {
-        if (duplicate_flags[i]) {
-            continue;
-        }
-
+    for (int i = 0; i < processed_student_count; i++) {
         grand_total += processed_students[i].total;
     }
 
@@ -142,9 +160,11 @@ int main(void) {
     // TODO don't do this - this is only to validate that the code works.
     __asm volatile (
         "mv s2, %0\n\t"
+        "mv s3, %1\n\t"
         :
-        : "r" (grand_total)
-        : "s2"
+        : "r" (grand_total),
+        "r" (processed_student_count)
+        : "s2", "s3"
     );
 
     for (;;) {
