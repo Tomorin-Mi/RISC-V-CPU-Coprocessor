@@ -246,10 +246,13 @@ begin
                     "00000000000100010000000000100011", -- M[$x2] <- $x1
                     "00000000000000010000000110000011", -- $x3 <- M[$x2]
                     "00000000001100000001010001100011", -- BNE $x3, $x0, 8
-                    "00000000000100000000001000010011", -- $x4 <- 0x1
-                    "00000000000000010000001010000011", -- $x5 <- M[$x2]
-                    "00000000000000101001000001100011", -- JALR pc + $x5
-                    "00000000000100000000001100010011", -- $x6 <- 0x1
+                    "00000000000100000000001000010011", -- $x4 <- 0x1 (should be skipped)
+                    "10000000000000000000001010110111", -- $x5 <- 0x80000000
+                    "00000011010000101000001010010011", -- $x5 <- $x5 + 0x34
+                    "00000000010100010010000000100011", -- M[$x2] <- $x5
+                    "00000000000000010010001100000011", -- $x6 <- M[$x2]
+                    "00000000000000110000000001100111", -- JALR pc + $x6
+                    "00000000000100000000001110010011", -- $x7 <- 0x1 (should be skipped)
                     "00000000000000000000000001100011", -- BEQ $x0, $x0, 0 (hcf)
                     others => "00000000000000000000000000000000"
                 );
@@ -262,7 +265,8 @@ begin
 
                 rst <= '0';
 
-                wait until (<< signal .control_flow_tb.uut.take_branch : boolean >>) and (unsigned(<< signal .control_flow_tb.uut.branch_vector : std_logic_vector(REGISTER_WIDTH - 1 downto 0) >>) = 0) for CLOCK_PERIOD * 384;
+                --wait until (<< signal .control_flow_tb.uut.take_branch : boolean >>) and (unsigned(<< signal .control_flow_tb.uut.branch_vector : std_logic_vector(REGISTER_WIDTH - 1 downto 0) >>) = 0) for CLOCK_PERIOD * 384;
+                wait for CLOCK_PERIOD * 20;
                 wait for CLOCK_PERIOD * 3;
                 wait until falling_edge(clk);
 
@@ -292,14 +296,20 @@ begin
 
                 check_equal(
                     unsigned(reg_file_spy(5)),
-                    8,
-                    "Register mismatch for x5 (jump, load)"
+                    unsigned'(X"8000_0034"),
+                    "Register mismatch for x5 (jump, setup)"
                 );
 
                 check_equal(
                     unsigned(reg_file_spy(6)),
+                    unsigned'(X"8000_0034"),
+                    "Register mismatch for x6 (jump, load)"
+                );
+
+                check_equal(
+                    unsigned(reg_file_spy(7)),
                     0,
-                    "Register mismatch for x6 (jump, hazard)"
+                    "Register mismatch for x7 (jump, hazard)"
                 );
             end if;
         end loop;

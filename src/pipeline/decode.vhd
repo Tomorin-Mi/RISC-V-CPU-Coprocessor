@@ -233,6 +233,7 @@ begin
                 branch_cond <= true;
                 -- TODO if the branch vector is not aligned to a 4-byte boundary,
                 --      an exception should be raised (for now, crash a simulation).
+                assert false report "JALR called! Setting the branch vector to " & to_string(std_logic_vector(signed(bc_effective_operand_1) + signed(sign_extend(get_imm12(instr) & "0", REGISTER_WIDTH)))) severity warning;
                 branch_vector <= std_logic_vector(signed(bc_effective_operand_1) + signed(sign_extend(get_imm12(instr) & "0", REGISTER_WIDTH)));
             when OP_FENCE =>
                 -- This doesn't do anything. Ordinarily, it would stall this hart (core) until

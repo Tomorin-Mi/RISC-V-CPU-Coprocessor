@@ -82,6 +82,7 @@ architecture behavioural of core is
     --  - Data is being loaded from IMEM by the memory stage, hence the fetch stage can't drive the IMEM address line.
     signal fetch_validity_candidate  : std_logic;
     signal decode_validity_candidate : std_logic;
+    signal memory_validity_candidate : std_logic;
 
     -- Branch comparator mappings.
     signal take_branch        : boolean;
@@ -110,6 +111,12 @@ architecture behavioural of core is
     signal memory_imem_addr   : std_logic_vector (REGISTER_WIDTH - 1 downto 0);
     signal memory_imem_active : std_logic;
     signal memory_read_active : std_logic;
+
+    -- If we read from DMEM, we have to stall for a cycle since we're using BRAMs,
+    -- which are registered. A less "entry-level" FPGA would give us enough LUTs/registers
+    -- for an L1 cache for dmem, but alas the puny Artix 7 pays dividends for its
+    -- puniness yet again.
+    signal dmem_stall_latch : std_logic;
 
     component register_file is
         port (
@@ -367,7 +374,7 @@ begin
         if rst = '1' then
             pc <= RESET_VECTOR;
         elsif rising_edge(clk) and pc_en = '1' then
-            if not ((?? branch_stall) or ((?? memory_read_active) and (?? memory_imem_active))) then
+            if not ((?? branch_stall) or ((?? memory_read_active) and (?? memory_imem_active)) or (?? dmem_stall_latch)) then
                 if take_branch then
                     -- While this should be a case statement to explicitly fail a simulation
                     -- if it maps to anything outside this type, this may cause a synthesizer
@@ -528,6 +535,22 @@ begin
         reader_2_active => open
     );
 
+    dmem_stall_proc: process (clk, rst) begin
+        if (?? rst) then
+            dmem_stall_latch <= '0';
+        elsif rising_edge(clk) then
+            if (?? dmem_stall_latch) then
+                dmem_stall_latch <= '0';
+            elsif
+                (?? ex_mem_out.valid) and
+                (?? ex_mem_out.register_write_en) and
+                (ex_mem_out.register_write_src = MEM) and
+                (unsigned(MEMORY_START) <= unsigned(ex_mem_out.register_write_value) and unsigned(ex_mem_out.register_write_value) <= (unsigned(MEMORY_START) + MEMORY_SIZE)) then
+                dmem_stall_latch <= '1';
+            end if;
+        end if;
+    end process;
+
     fetch_inst: fetch port map (
         pc => pc,
         instr_mem_data_bus => instr_mem_data,
@@ -549,7 +572,7 @@ begin
     fetch_clock: process (rst, clk, if_id_out) begin
         if rst = '1' then
             if_id_reg.valid <= '0';
-        elsif rising_edge(clk) and not (?? branch_stall) then
+        elsif rising_edge(clk) and not (?? branch_stall) and not (?? dmem_stall_latch) then
             if_id_reg <= if_id_out;
         end if;
     end process;
@@ -603,7 +626,7 @@ begin
     decode_clock: process (rst, clk, id_ex_out) begin
         if rst = '1' then
             id_ex_reg.valid <= '0';
-        elsif rising_edge(clk) then
+        elsif rising_edge(clk) and not (?? dmem_stall_latch) then
             id_ex_reg <= id_ex_out;
         end if;
     end process;
@@ -639,7 +662,7 @@ begin
     execute_clock: process (rst, clk, ex_mem_out) begin
         if rst = '1' then
             ex_mem_reg.valid <= '0';
-        elsif rising_edge(clk) then
+        elsif rising_edge(clk) and not (?? dmem_stall_latch) then
             ex_mem_reg <= ex_mem_out;
         end if;
     end process;
@@ -670,13 +693,25 @@ begin
         register_write_src => mem_wb_out.register_write_src,
         register_write_en => mem_wb_out.register_write_en,
         register_write_addr => mem_wb_out.register_write_addr,
-        valid => mem_wb_out.valid
+        valid => memory_validity_candidate
     );
+
+    memory_validity_mux: process (dmem_stall_latch, memory_validity_candidate) begin
+        if (?? dmem_stall_latch) then
+            mem_wb_out.valid <= '0';
+        else
+            mem_wb_out.valid <= memory_validity_candidate;
+        end if;
+    end process;
 
     memory_clock: process (rst, clk, mem_wb_out) begin
         if rst = '1' then
             mem_wb_reg.valid <= '0';
-        elsif rising_edge(clk) then
+        -- TODO there's an annoying race here where if a write to a register clears
+        -- writeback while an ALU instruction using that register is waiting in EX,
+        -- the stale value read by decode gets used as the forwarding unit will shut
+        -- off. Gating this on the stall latch is a bodge, but a functional one.
+        elsif rising_edge(clk) and not (?? dmem_stall_latch) then
             mem_wb_reg <= mem_wb_out;
         end if;
     end process;
