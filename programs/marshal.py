@@ -15,6 +15,10 @@ SIM_TEST_MAPPINGS = [
     {
         "test_token": "BENCH_NO_COPROC_TEST",
         "program_imem_path": "programs/synth/bench_no_coproc/boot.bin"
+    },
+    {
+        "test_token": "IMEM_READ_TEST",
+        "program_imem_path": "programs/sim/mem_array_c/boot.bin"
     }
 ]
 

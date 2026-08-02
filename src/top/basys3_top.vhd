@@ -120,29 +120,6 @@ begin
             running_out => core_running
         );
 
-    memory_io_interconnect_inst: entity work.memory_io_interconnect
-        port map (
-            core_addr => core_dmem_addr,
-            core_write_data  => core_dmem_write_data,
-            core_write_en => core_dmem_write_en,
-            core_write_width => core_dmem_write_width,
-            core_read_data => core_dmem_read_data,
-            core_valid => core_dmem_valid,
-
-            dmem_addr => memory_addr,
-            dmem_read_data => memory_read_data,
-            dmem_valid => memory_valid,
-            dmem_write_data => memory_write_data,
-            dmem_write_en => memory_write_en,
-            dmem_write_width => memory_write_width,
-
-            io_addr => io_addr,
-            io_write_data => io_write_data,
-            io_write_en => io_write_en,
-            io_read_data => io_read_data,
-            io_hit => io_hit
-        );
-
     io_subsystem_inst: entity work.io_subsystem
         generic map (
             CYCLES_PER_DIGIT => CYCLES_PER_DIGIT

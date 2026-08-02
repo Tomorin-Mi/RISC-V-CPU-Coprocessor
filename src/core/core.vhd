@@ -20,7 +20,12 @@ entity core is
         data_mem_valid : in std_logic;
         data_mem_write_en : out std_logic;
         data_mem_write_data : out std_logic_vector (REGISTER_WIDTH - 1 downto 0);
-        data_mem_write_width : out natural range 1 to 4
+        data_mem_write_width : out natural range 1 to 4;
+        -- Basys3 IO ports. These can be stubbed if the synthesis target is not the
+        -- aforementioned.
+        sw : in std_logic_vector (15 downto 0);
+        led : out std_logic_vector (15 downto 0);
+        display_register : out std_logic_vector (15 downto 0)
     );
 end core;
 
@@ -73,14 +78,38 @@ architecture behavioural of core is
     -- where this can occur:
     --  - A branch is about to be taken,
     --  - A branch is stalled waiting for a load,
-    --  - (Eventually) non-combinational fetch and memory are busy and can't take new inputs.
-    signal fetch_validity_candidate : std_logic;
+    --  - A non-combinational memory operation hasn't finished,
+    --  - Data is being loaded from IMEM by the memory stage, hence the fetch stage can't drive the IMEM address line.
+    signal fetch_validity_candidate  : std_logic;
     signal decode_validity_candidate : std_logic;
 
     -- Branch comparator mappings.
-    signal take_branch   : boolean;
-    signal branch_vector : std_logic_vector(REGISTER_WIDTH - 1 downto 0);
+    signal take_branch        : boolean;
+    signal branch_vector      : std_logic_vector (REGISTER_WIDTH - 1 downto 0);
     signal branch_vector_type : branch_vector_t;
+
+    -- Data memory mappings. This goes to the interconnect, which acts as a switch for memory
+    -- requests transparent to pipeline logic.
+    signal memory_stage_addr : std_logic_vector (REGISTER_WIDTH - 1 downto 0);
+    signal memory_stage_data : std_logic_vector (REGISTER_WIDTH - 1 downto 0);
+    signal memory_stage_valid : std_logic;
+    signal memory_stage_write_data : std_logic_vector (REGISTER_WIDTH - 1 downto 0);
+    signal memory_stage_write_en : std_logic;
+    signal memory_stage_write_width : natural range 1 to 4;
+
+    -- IO controller signals.
+    signal io_addr : std_logic_vector (REGISTER_WIDTH - 1 downto 0);
+    signal io_data : std_logic_vector (REGISTER_WIDTH - 1 downto 0);
+    signal io_write_en : std_logic;
+    signal io_write_data : std_logic_vector (REGISTER_WIDTH - 1 downto 0);
+    signal io_hit : std_logic;
+
+    -- Address and activity lines from the two components that can try to read
+    -- IMEM.
+    signal fetch_imem_addr    : std_logic_vector (REGISTER_WIDTH - 1 downto 0);
+    signal memory_imem_addr   : std_logic_vector (REGISTER_WIDTH - 1 downto 0);
+    signal memory_imem_active : std_logic;
+    signal memory_read_active : std_logic;
 
     component register_file is
         port (
@@ -148,6 +177,66 @@ architecture behavioural of core is
             operand_1_override_val : out std_logic_vector (REGISTER_WIDTH - 1 downto 0);
             operand_2_override_val : out std_logic_vector (REGISTER_WIDTH - 1 downto 0);
             branch_stall : out std_logic
+        );
+    end component;
+
+    component memory_io_interconnect is
+        port (
+            -- Processor-side interface.
+            core_addr : in std_logic_vector(REGISTER_WIDTH - 1 downto 0);
+            core_write_data : in std_logic_vector(REGISTER_WIDTH - 1 downto 0);
+            core_write_en : in std_logic;
+            core_write_width : in natural range 1 to 4;
+            core_read_data : out std_logic_vector(REGISTER_WIDTH - 1 downto 0);
+            core_valid : out std_logic;
+
+            -- External data-memory interface.
+            dmem_addr : out std_logic_vector(REGISTER_WIDTH - 1 downto 0);
+            dmem_read_data : in std_logic_vector(REGISTER_WIDTH - 1 downto 0);
+            dmem_valid : in std_logic;
+            dmem_write_data : out std_logic_vector(REGISTER_WIDTH - 1 downto 0);
+            dmem_write_en : out std_logic;
+            dmem_write_width : out natural range 1 to 4;
+
+            imem_addr : out std_logic_vector (REGISTER_WIDTH - 1 downto 0);
+            imem_data : in std_logic_vector (REGISTER_WIDTH - 1 downto 0);
+            imem_valid : in std_logic;
+            imem_active : out std_logic;
+
+            -- I/O subsystem interface.
+            io_addr : out std_logic_vector(REGISTER_WIDTH - 1 downto 0);
+            io_write_data : out std_logic_vector(REGISTER_WIDTH - 1 downto 0);
+            io_write_en : out std_logic;
+            io_read_data : in std_logic_vector(REGISTER_WIDTH - 1 downto 0);
+            io_hit : in std_logic
+        );
+    end component;
+
+    component io_controller is
+        port (
+            clk : in std_logic;
+            rst : in std_logic;
+            addr : in std_logic_vector (REGISTER_WIDTH - 1 downto 0);
+            write_data : in std_logic_vector (REGISTER_WIDTH - 1 downto 0);
+            write_en : in std_logic;
+            read_data : out std_logic_vector (REGISTER_WIDTH - 1 downto 0);
+
+            io_hit : out std_logic;
+            switches : in std_logic_vector (15 downto 0);
+            sevenseg_value : out std_logic_vector (15 downto 0);
+            leds : out std_logic_vector (15 downto 0)
+        );
+    end component;
+
+    component bus_arbiter is
+        port (
+            reader_1_addr : in std_logic_vector (REGISTER_WIDTH - 1 downto 0);
+            reader_1_en : in std_logic;
+            reader_2_addr : in std_logic_vector (REGISTER_WIDTH - 1 downto 0);
+            reader_2_en : in std_logic;
+
+            effective_addr : out std_logic_vector (REGISTER_WIDTH - 1 downto 0);
+            reader_2_active : out std_logic
         );
     end component;
 
@@ -242,6 +331,7 @@ architecture behavioural of core is
             data_mem_write_en : out std_logic;
             data_mem_write_data : out std_logic_vector(REGISTER_WIDTH - 1 downto 0);
             data_mem_write_width : out natural range 1 to 4;
+            read_operation_active : out std_logic;
             memory_addr : in std_logic_vector (REGISTER_WIDTH - 1 downto 0);
             memory_write_data : in std_logic_vector (REGISTER_WIDTH - 1 downto 0);
             memory_operation_width : in memory_op_width_t;
@@ -276,7 +366,7 @@ begin
         if rst = '1' then
             pc <= RESET_VECTOR;
         elsif rising_edge(clk) and pc_en = '1' then
-            if not (?? branch_stall) then
+            if not ((?? branch_stall) or ((?? memory_read_active) and (?? memory_imem_active))) then
                 if take_branch then
                     -- While this should be a case statement to explicitly fail a simulation
                     -- if it maps to anything outside this type, this may cause a synthesizer
@@ -386,18 +476,68 @@ begin
         end if;
     end process;
 
+    memory_io_interconnect_inst: memory_io_interconnect port map (
+        core_addr => memory_stage_addr,
+        core_write_data => memory_stage_write_data,
+        core_write_en => memory_stage_write_en,
+        core_write_width => memory_stage_write_width,
+        core_read_data => memory_stage_data,
+        core_valid => memory_stage_valid,
+
+        dmem_addr => data_mem_addr,
+        dmem_read_data => data_mem_data,
+        dmem_valid => data_mem_valid,
+        dmem_write_data => data_mem_write_data,
+        dmem_write_en => data_mem_write_en,
+        dmem_write_width => data_mem_write_width,
+
+        imem_addr => memory_imem_addr,
+        imem_data => instr_mem_data,
+        imem_valid => instr_mem_valid,
+        imem_active => memory_imem_active,
+
+        io_addr => io_addr,
+        io_write_data => io_write_data,
+        io_write_en => io_write_en,
+        io_read_data => io_data,
+        io_hit => io_hit
+    );
+
+    io_controller_inst: io_controller
+     port map(
+        clk => clk,
+        rst => rst,
+        addr => io_addr,
+        write_data => io_write_data,
+        write_en => io_write_en,
+        read_data => io_data,
+        io_hit => io_hit,
+        switches => sw,
+        sevenseg_value => display_register,
+        leds => led
+    );
+
+    bus_arbiter_inst: bus_arbiter port map (
+        reader_1_addr => fetch_imem_addr,
+        reader_1_en => '1',
+        reader_2_addr => memory_imem_addr,
+        reader_2_en => memory_imem_active and memory_read_active,
+        effective_addr => instr_mem_addr,
+        reader_2_active => open
+    );
+
     fetch_inst: fetch port map (
         pc => pc,
         instr_mem_data_bus => instr_mem_data,
-        instr_mem_addr_bus => instr_mem_addr,
+        instr_mem_addr_bus => fetch_imem_addr,
         instr_mem_valid => instr_mem_valid,
         instr => if_id_out.instruction,
         instr_pc => if_id_out.instruction_pc,
         valid => fetch_validity_candidate
     );
 
-    fetch_out_validity_mux: process (fetch_validity_candidate, take_branch, branch_stall) begin
-        if take_branch or (?? branch_stall) then
+    fetch_out_validity_mux: process (fetch_validity_candidate, take_branch, branch_stall, memory_imem_active, memory_read_active) begin
+        if take_branch or (?? branch_stall) or ((?? memory_imem_active) and (?? memory_read_active)) then
             if_id_out.valid <= '0';
         else
             if_id_out.valid <= fetch_validity_candidate;
@@ -508,12 +648,16 @@ begin
         register_write_src_in => ex_mem_reg.register_write_src,
         register_write_en_in => ex_mem_reg.register_write_en,
         register_write_addr_in => ex_mem_reg.register_write_addr,
-        data_mem_addr => data_mem_addr,
-        data_mem_data => data_mem_data,
-        data_mem_valid => data_mem_valid,
-        data_mem_write_en => data_mem_write_en,
-        data_mem_write_data => data_mem_write_data,
-        data_mem_write_width => data_mem_write_width,
+
+        data_mem_addr => memory_stage_addr,
+        data_mem_data => memory_stage_data,
+        data_mem_valid => memory_stage_valid,
+        data_mem_write_en => memory_stage_write_en,
+        data_mem_write_data => memory_stage_write_data,
+        data_mem_write_width => memory_stage_write_width,
+
+        read_operation_active => memory_read_active,
+
         memory_addr => ex_mem_reg.register_write_value,
         memory_write_data => ex_mem_reg.memory_write_data,
         memory_operation_width => ex_mem_reg.memory_op_width,

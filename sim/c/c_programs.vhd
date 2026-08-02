@@ -38,7 +38,10 @@ architecture tb of c_program_tb is
             data_mem_valid : in std_logic;
             data_mem_write_en : out std_logic;
             data_mem_write_data : out std_logic_vector (REGISTER_WIDTH - 1 downto 0);
-            data_mem_write_width : out natural range 1 to 4
+            data_mem_write_width : out natural range 1 to 4;
+            sw : in std_logic_vector (15 downto 0);
+            led : out std_logic_vector (15 downto 0);
+            display_register : out std_logic_vector (15 downto 0)
         );
     end component;
 
@@ -56,6 +59,10 @@ architecture tb of c_program_tb is
     signal dmem_write_en : std_logic;
     signal dmem_write_data : std_logic_vector (REGISTER_WIDTH - 1 downto 0);
     signal dmem_write_width : natural range 1 to 4;
+
+    signal sw : std_logic_vector (15 downto 0);
+    signal led : std_logic_vector (15 downto 0);
+    signal display_register : std_logic_vector (15 downto 0);
 
     -- Units of bytes
     constant INSTR_MEMORY_SIZE : natural := 4096;
@@ -181,7 +188,10 @@ begin
         data_mem_valid => dmem_valid,
         data_mem_write_data => dmem_write_data,
         data_mem_write_en => dmem_write_en,
-        data_mem_write_width => dmem_write_width
+        data_mem_write_width => dmem_write_width,
+        sw => sw,
+        led => led,
+        display_register => display_register
     );
 
     -- We will continue to use this for introspection. Later tests should not do this.
@@ -272,6 +282,29 @@ begin
                 );
             end if;
 
+            if run("C code is able to read data from instruction memory") then
+                for i in 0 to IMEM_READ_TEST_IMEM_INIT'length - 1 loop
+                    instr_mem_array(i) <= IMEM_READ_TEST_IMEM_INIT(i);
+                end loop;
+                instr_mem_array(IMEM_READ_TEST_IMEM_INIT'length - 1 to instr_mem_array'length - 1) <= (others => (others => '0'));
+
+                data_mem_array_reset <= (others => (others => '0'));
+
+                rst <= '0';
+
+                wait until (<< signal .c_program_tb.uut.take_branch : boolean >>) and (unsigned(<< signal .c_program_tb.uut.branch_vector : std_logic_vector(REGISTER_WIDTH - 1 downto 0) >>) = 0) for CLOCK_PERIOD * 1024;
+                wait for CLOCK_PERIOD * 3;
+                wait until falling_edge(clk);
+
+                -- Check our results. If this fails because of that address exception,
+                -- this register will be zero.
+                check_equal(
+                    unsigned(reg_file_spy(18)),
+                    41,
+                    "Register mismatch for x18 (incorrect result)"
+                );
+            end if;
+
             if run("No-coprocessor benchmark works as expected") then
                 for i in 0 to BENCH_NO_COPROC_TEST_IMEM_INIT'length - 1 loop
                     instr_mem_array(i) <= BENCH_NO_COPROC_TEST_IMEM_INIT(i);
@@ -280,11 +313,13 @@ begin
                 instr_mem_array(BENCH_NO_COPROC_TEST_IMEM_INIT'length to instr_mem_array'length - 1) <= (others => (others => '0'));
 
                 data_mem_array_reset <= (others => (others => '0'));
+
                 wait for 1 ps;
 
                 rst <= '1';
                 wait for CLOCK_PERIOD * 3;
                 wait until falling_edge(clk);
+
                 rst <= '0';
 
                 -- The final display write marks benchmark completion.

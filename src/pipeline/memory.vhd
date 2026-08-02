@@ -36,6 +36,9 @@ entity memory is
         data_mem_write_en : out std_logic;
         data_mem_write_data : out std_logic_vector(REGISTER_WIDTH - 1 downto 0);
         data_mem_write_width : out natural range 1 to 4;
+        
+        -- This serves as an explicit notification that we're performing a read.
+        read_operation_active : out std_logic;
 
         memory_addr : in std_logic_vector (REGISTER_WIDTH - 1 downto 0);
         memory_write_data : in std_logic_vector (REGISTER_WIDTH - 1 downto 0);
@@ -65,6 +68,9 @@ begin
     -- operations is combinational.
     data_mem_addr <= memory_addr;
     data_mem_write_en <= memory_write_en and valid_in;
+
+    -- It's valid, and coming from memory, hence the read actually matters.
+    read_operation_active <= '1' when (?? valid_in) and register_write_src = MEM and (?? register_write_en);
 
     process (memory_write_data, memory_operation_width) is
     begin

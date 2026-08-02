@@ -1,4 +1,4 @@
-SUBDIRS := fib_as fib_c
+SUBDIRS := fib_as fib_c mem_array_c
 
 .PHONY: all $(SUBDIRS) clean
 

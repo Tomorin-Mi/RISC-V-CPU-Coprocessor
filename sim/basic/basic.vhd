@@ -53,7 +53,10 @@ architecture tb of introductory_tb is
             data_mem_valid : in std_logic;
             data_mem_write_en : out std_logic;
             data_mem_write_data : out std_logic_vector (REGISTER_WIDTH - 1 downto 0);
-            data_mem_write_width : out natural range 1 to 4
+            data_mem_write_width : out natural range 1 to 4;
+            sw : in std_logic_vector (15 downto 0);
+            led : out std_logic_vector (15 downto 0);
+            display_register : out std_logic_vector (15 downto 0)
         );
     end component;
 
@@ -71,6 +74,10 @@ architecture tb of introductory_tb is
     signal dmem_write_en : std_logic;
     signal dmem_write_data : std_logic_vector (REGISTER_WIDTH - 1 downto 0);
     signal dmem_write_width : natural range 1 to 4;
+
+    signal sw : std_logic_vector (15 downto 0);
+    signal led : std_logic_vector (15 downto 0);
+    signal display_register : std_logic_vector (15 downto 0);
 
     -- Units of instructions
     constant INSTR_MEMORY_SIZE : natural := 64;
@@ -165,7 +172,10 @@ begin
         data_mem_valid => dmem_valid,
         data_mem_write_data => dmem_write_data,
         data_mem_write_en => dmem_write_en,
-        data_mem_write_width => dmem_write_width
+        data_mem_write_width => dmem_write_width,
+        sw => sw,
+        led => led,
+        display_register => display_register
     );
 
     -- VHDL-2008 allows us to directly inspect the register file. This test bench should be the only
