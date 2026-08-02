@@ -1,4 +1,4 @@
--- Compiled or assembled code test bench.
+  -- Compiled or assembled code test bench.
 --    - Written by z5488646, z5535409 for the UNSW COMP3211 Design Project, 26T2.
 --
 -- This testbench runs programs derived from an actual assembler and/or C compiler,
