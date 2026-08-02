@@ -28,7 +28,6 @@ architecture behavioural of io_controller is
 
     type io_array_t is array (0 to 31) of std_logic_vector (7 downto 0);
     signal io_read_array : io_array_t;
-    signal io_write_array : io_array_t;
 
     signal io_valid : std_logic;
 begin
