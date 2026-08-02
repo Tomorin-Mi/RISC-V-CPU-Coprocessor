@@ -11,6 +11,10 @@ SIM_TEST_MAPPINGS = [
         "test_token": "FIB_C_TEST",
         "program_imem_path": "programs/sim/fib_c/boot.bin",
         "program_dmem_path": "programs/sim/fib_c/data.bin"
+    },
+    {
+        "test_token": "BENCH_NO_COPROC_TEST",
+        "program_imem_path": "programs/synth/bench_no_coproc/boot.bin"
     }
 ]
 
