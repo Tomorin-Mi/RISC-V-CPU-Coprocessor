@@ -110,33 +110,17 @@ begin
         dmem_idx := to_integer(unsigned(dmem_addr(REGISTER_WIDTH - 5 downto 0)));
         imem_idx := to_integer(unsigned(dmem_addr(REGISTER_WIDTH - 2 downto 0)));
 
-        imem_region := dmem_addr(31 downto 30) = "10";
-        dmem_ok := dmem_idx <= DATA_MEMORY_SIZE - 4;
-        imem_ok := imem_region and imem_idx <= INSTR_MEMORY_SIZE - 4;
-
-        aligned :=
-            dmem_write_width = 1 or
-            (dmem_write_width = 2 and dmem_addr(0) = '0') or
-            (dmem_write_width = 4 and dmem_addr(1 downto 0) = "00");
-
-        -- Read from IMEM for const data, otherwise read from DMEM.
-        if imem_ok then
-            dmem_data(31 downto 24) <= instr_mem_array(imem_idx);
-            dmem_data(23 downto 16) <= instr_mem_array(imem_idx + 1);
-            dmem_data(15 downto 8)  <= instr_mem_array(imem_idx + 2);
-            dmem_data(7 downto 0)   <= instr_mem_array(imem_idx + 3);
-            dmem_valid <= '1';
-
-        elsif dmem_ok then
-            dmem_data(31 downto 24) <= data_mem_array(dmem_idx);
-            dmem_data(23 downto 16) <= data_mem_array(dmem_idx + 1);
-            dmem_data(15 downto 8)  <= data_mem_array(dmem_idx + 2);
-            dmem_data(7 downto 0)   <= data_mem_array(dmem_idx + 3);
-            dmem_valid <= '1';
-
-        else
-            dmem_data  <= (others => '0');
-            dmem_valid <= '0';
+        if rising_edge(clk) then
+            if valid then
+                dmem_data(31 downto 24) <= data_mem_array(to_integer(unsigned(dmem_addr(REGISTER_WIDTH - 5 downto 0)) + 0));
+                dmem_data(23 downto 16) <= data_mem_array(to_integer(unsigned(dmem_addr(REGISTER_WIDTH - 5 downto 0)) + 1));
+                dmem_data(15 downto 8) <= data_mem_array(to_integer(unsigned(dmem_addr(REGISTER_WIDTH - 5 downto 0)) + 2));
+                dmem_data(7 downto 0) <= data_mem_array(to_integer(unsigned(dmem_addr(REGISTER_WIDTH - 5 downto 0)) + 3));
+                dmem_valid <= '1';
+            else
+                dmem_data <= (others => '0');
+                dmem_valid <= '0';
+            end if;
         end if;
 
         -- Reset or write to DMEM.
