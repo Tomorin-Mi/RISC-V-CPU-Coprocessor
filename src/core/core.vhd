@@ -220,6 +220,7 @@ architecture behavioural of core is
             write_data : in std_logic_vector (REGISTER_WIDTH - 1 downto 0);
             write_en : in std_logic;
             read_data : out std_logic_vector (REGISTER_WIDTH - 1 downto 0);
+            op_width : in natural range 1 to 4;
 
             io_hit : out std_logic;
             switches : in std_logic_vector (15 downto 0);
@@ -511,6 +512,7 @@ begin
         write_data => io_write_data,
         write_en => io_write_en,
         read_data => io_data,
+        op_width => memory_stage_write_width,
         io_hit => io_hit,
         switches => sw,
         sevenseg_value => display_register,

@@ -19,6 +19,10 @@ SIM_TEST_MAPPINGS = [
     {
         "test_token": "IMEM_READ_TEST",
         "program_imem_path": "programs/sim/mem_array_c/boot.bin"
+    },
+    {
+        "test_token": "MMIO_TEST",
+        "program_imem_path": "programs/sim/mmio_c/boot.bin"
     }
 ]
 

@@ -305,6 +305,47 @@ begin
                 );
             end if;
 
+            if run("C code is able to read from and write to MMIO registers") then
+                for i in 0 to MMIO_TEST_IMEM_INIT'length - 1 loop
+                    instr_mem_array(i) <= MMIO_TEST_IMEM_INIT(i);
+                end loop;
+                instr_mem_array(MMIO_TEST_IMEM_INIT'length - 1 to instr_mem_array'length - 1) <= (others => (others => '0'));
+
+                data_mem_array_reset <= (others => (others => '0'));
+
+                -- SW[7:0] = 0x34, and SW[15:8] = 0x12. This should be read as 0x1234 by the CPU.
+                -- If read as 0x3412, then the IO controller isn't handling endianess correctly,
+                -- and there are a few other interesting failure cases to handle.
+                sw <= X"1234";
+
+                wait for 1 ps;
+
+                rst <= '1';
+                wait for CLOCK_PERIOD * 3;
+                wait until falling_edge(clk);
+
+                rst <= '0';
+
+                wait until (<< signal .c_program_tb.uut.take_branch : boolean >>) and (unsigned(<< signal .c_program_tb.uut.branch_vector : std_logic_vector(REGISTER_WIDTH - 1 downto 0) >>) = 0) for CLOCK_PERIOD * 1024;
+                wait for CLOCK_PERIOD * 3;
+                wait until falling_edge(clk);
+
+                -- Check our results. For once, we're not checking just the register file!
+                check_equal(
+                    unsigned(reg_file_spy(18)),
+                    unsigned'(X"1234"),
+                    "Register mismatch for x18 (incorrect result)"
+                );
+
+                -- The C code on the other hand writes 0x1234 as a half word to the LEDs.
+                -- This should write as 0x3412.
+                check_equal(
+                    unsigned(led),
+                    unsigned'(X"3412"),
+                    "LED mismatch"
+                );
+            end if;
+
             if run("No-coprocessor benchmark works as expected") then
                 for i in 0 to BENCH_NO_COPROC_TEST_IMEM_INIT'length - 1 loop
                     instr_mem_array(i) <= BENCH_NO_COPROC_TEST_IMEM_INIT(i);

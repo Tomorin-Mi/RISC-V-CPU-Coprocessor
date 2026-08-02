@@ -57,6 +57,7 @@ begin
             write_data => write_data,
             write_en => write_en,
             read_data => read_data,
+            op_width => 1,
             io_hit => io_hit,
             switches => switches,
             sevenseg_value => sevenseg_value,
@@ -137,21 +138,24 @@ begin
                 wait for 1 ns;
                 check_equal(read_data, std_logic_vector'(X"A5000000"), "Switch high byte was in the wrong bus lane");
 
+                -- Reading from write-only registers returns zero. Ideally if Zicsr were done it would cause an address
+                -- exception, but in our case we'll have it harmlessly fail by returning zero and make it the 
+                -- programmer's problem.
                 addr <= IO_SEGOUT_LO;
                 wait for 1 ns;
-                check_equal(read_data, std_logic_vector'(X"34000000"), "Seven-segment low-byte readback was incorrect");
+                check_equal(read_data, std_logic_vector'(X"00000000"), "Seven-segment low-byte readback was incorrect");
 
                 addr <= IO_SEGOUT_HI;
                 wait for 1 ns;
-                check_equal(read_data, std_logic_vector'(X"12000000"), "Seven-segment high-byte readback was incorrect");
+                check_equal(read_data, std_logic_vector'(X"00000000"), "Seven-segment high-byte readback was incorrect");
 
                 addr <= IO_SEGOUT_LED_LO;
                 wait for 1 ns;
-                check_equal(read_data, std_logic_vector'(X"CD000000"), "LED low-byte readback was incorrect");
+                check_equal(read_data, std_logic_vector'(X"00000000"), "LED low-byte readback was incorrect");
 
                 addr <= IO_SEGOUT_LED_HI;
                 wait for 1 ns;
-                check_equal(read_data, std_logic_vector'(X"AB000000"), "LED high-byte readback was incorrect");
+                check_equal(read_data, std_logic_vector'(X"00000000"), "LED high-byte readback was incorrect");
 
             elsif run("Decodes exactly the six implemented I/O addresses") then
                 reset_uut;
