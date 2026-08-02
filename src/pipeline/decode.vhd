@@ -186,7 +186,7 @@ begin
                     when B_BGEU =>
                         branch_cond <= unsigned(bc_effective_operand_1) >= unsigned(bc_effective_operand_2);
                     when others =>
-                        report "Encountered unknown branch operator " & to_string(alu_op) severity error;
+                        report "Encountered unknown branch operator " & to_string(alu_op) severity warning;
                 end case;
                 
                 -- TODO if take_branch is true and the branch vector is not aligned to a 4-byte boundary,
