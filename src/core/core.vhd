@@ -20,7 +20,15 @@ entity core is
         data_mem_valid : in std_logic;
         data_mem_write_en : out std_logic;
         data_mem_write_data : out std_logic_vector (REGISTER_WIDTH - 1 downto 0);
-        data_mem_write_width : out natural range 1 to 4
+        data_mem_write_width : out natural range 1 to 4;
+
+        -- Once IO branch is merged, route this through a
+        -- memory/coproc/IO interconnect (src/components/memory_io_interconnect.vhd
+        -- on that branch) instead of a raw second DMEM port here:
+        coproc_mem_addr       : out std_logic_vector (REGISTER_WIDTH - 1 downto 0);
+        coproc_mem_read_data  : in  std_logic_vector (7 downto 0) := (others => '0');
+        coproc_mem_write_en   : out std_logic;
+        coproc_mem_write_data : out std_logic_vector (7 downto 0)
     );
 end core;
 
@@ -225,7 +233,14 @@ architecture behavioural of core is
             memory_op_width : out memory_op_width_t;
             memory_read_unsigned : out std_logic;
             memory_write_data : out std_logic_vector (REGISTER_WIDTH - 1 downto 0);
-            is_lui : in std_logic
+            is_lui : in std_logic;
+
+            -- coprocessor definition in 
+            coproc_en_in : in std_logic;
+            coproc_op_in : in funct3_t;
+            coproc_en : out std_logic;
+            coproc_op : out funct3_t;
+            coproc_src_a : out std_logic_vector(REGISTER_WIDTH - 1 downto 0)
         );
     end component;
 
@@ -269,6 +284,24 @@ architecture behavioural of core is
             write_en : out std_logic;
             write_addr : out natural range 0 to X_REG_COUNT - 1;
             write_data : out std_logic_vector (REGISTER_WIDTH - 1 downto 0)
+        );
+    end component;
+
+    -- coprocessor component
+    component coprocessor is
+        port (
+            clk : in std_logic;
+            rst : in std_logic;
+            en : in std_logic;
+            op : in funct3_t;
+            src_a : in std_logic_vector (REGISTER_WIDTH - 1 downto 0);
+            src_b : in std_logic_vector (REGISTER_WIDTH - 1 downto 0);
+            dest : in std_logic_vector (REGISTER_WIDTH - 1 downto 0);
+            mem_addr : out std_logic_vector (REGISTER_WIDTH - 1 downto 0);
+            mem_read_data : in  std_logic_vector (7 downto 0);
+            mem_write_en : out std_logic;
+            mem_write_data : out std_logic_vector (7 downto 0);
+            busy : out std_logic
         );
     end component;
 begin
@@ -491,7 +524,14 @@ begin
         memory_op_width => ex_mem_out.memory_op_width,
         memory_read_unsigned => ex_mem_out.memory_read_unsigned,
         memory_write_data => ex_mem_out.memory_write_data,
-        is_lui => id_ex_reg.is_lui
+        is_lui => id_ex_reg.is_lui,
+
+        --coprocessor ports
+        coproc_en_in => id_ex_reg.coproc_en,
+        coproc_op_in => id_ex_reg.coproc_op,
+        coproc_en => ex_mem_out.coproc_en,
+        coproc_op => ex_mem_out.coproc_op,
+        coproc_src_a => ex_mem_out.coproc_src_a
     );
 
     execute_clock: process (rst, clk, ex_mem_out) begin
@@ -545,5 +585,19 @@ begin
         write_en => register_file_reg_write_en,
         write_addr => register_file_reg_write_addr,
         write_data => register_file_reg_write_data 
+    );
+
+    coprocessor_inst: coprocessor port map (
+        clk => clk,
+        rst => rst,
+        en => ex_mem_reg.coproc_en and ex_mem_reg.valid,
+        op => ex_mem_reg.coproc_op,
+        src_a => ex_mem_reg.coproc_src_a,
+        src_b => ex_mem_reg.memory_write_data,
+        dest => ex_mem_reg.register_write_value,
+        mem_addr => coproc_mem_addr,
+        mem_read_data => coproc_mem_read_data,
+        mem_write_en => coproc_mem_write_en,
+        mem_write_data => coproc_mem_write_data
     );
 end architecture;
