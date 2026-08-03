@@ -1,8 +1,10 @@
 # Makes the assembly into a format we can use.
-CC := riscv32-unknown-elf-gcc
-AS := riscv32-unknown-elf-as
-LD := riscv32-unknown-elf-ld
-OBJCOPY := riscv32-unknown-elf-objcopy
+include ../../toolchain.mk
+
+CC := $(RISCV_PREFIX)gcc
+AS := $(RISCV_PREFIX)as
+LD := $(RISCV_PREFIX)ld
+OBJCOPY := $(RISCV_PREFIX)objcopy
 CFLAGS := -Wall -Wpedantic -Wextra -Werror -std=c11 -O0 -march=rv32i -mabi=ilp32 -ffreestanding -nostdlib -fno-pie -fno-pic -fno-stack-protector
 # -mno-relax is here to stop AS from 'relaxing' control flow instructions, which means
 # it won't replace a branch with a jump if it thinks it can get away with it.

@@ -1,5 +1,6 @@
 HOST_CC ?= cc
-RISCV_PREFIX ?= riscv32-unknown-elf-
+include ../../toolchain.mk
+
 CC := $(RISCV_PREFIX)gcc
 AS := $(RISCV_PREFIX)as
 LD := $(RISCV_PREFIX)ld

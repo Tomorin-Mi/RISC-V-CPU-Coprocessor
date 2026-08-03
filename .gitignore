@@ -15,3 +15,7 @@ board.bit
 programs/*/*/*.o
 programs/*/*/*.bin
 programs/*/*/boot
+programs/*/*/*.elf
+programs/*/*/*.disasm
+programs/*/*/sensor_benchmark_host_cpu
+programs/*/*/sensor_benchmark_host_coproc

@@ -1,8 +1,10 @@
 # Makes the assembly into a format we can use.
-CC := riscv32-unknown-elf-gcc
-AS := riscv32-unknown-elf-as
-LD := riscv32-unknown-elf-ld
-OBJCOPY := riscv32-unknown-elf-objcopy
+include ../../toolchain.mk
+
+CC := $(RISCV_PREFIX)gcc
+AS := $(RISCV_PREFIX)as
+LD := $(RISCV_PREFIX)ld
+OBJCOPY := $(RISCV_PREFIX)objcopy
 # Since all the data in this program is defined as a constant, -O0 is mandatory here, else it simply pre-calculates the value to
 # write to the 7-segment registers at compile time, ironically not requiring any of the extra facilities we have on the processor.
 CFLAGS := -Wall -Wpedantic -Wextra -Werror -std=c11 -O0 -march=rv32i -mabi=ilp32 -ffreestanding -nostdlib -fno-pie -fno-pic -fno-stack-protector

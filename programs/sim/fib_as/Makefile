@@ -1,7 +1,9 @@
 # Makes the assembly into a format we can use.
-AS := riscv32-unknown-elf-as
-LD := riscv32-unknown-elf-ld
-OBJCOPY := riscv32-unknown-elf-objcopy
+include ../../toolchain.mk
+
+AS := $(RISCV_PREFIX)as
+LD := $(RISCV_PREFIX)ld
+OBJCOPY := $(RISCV_PREFIX)objcopy
 ASFLAGS := -march=rv32i -mabi=ilp32 -mno-relax
 LDFLAGS := -m elf32lriscv -T boot.ld
 SRCS := $(wildcard *.S)
