@@ -349,7 +349,7 @@ package c_test_ref is
     constant BENCH_NO_COPROC_TEST_IMEM_INIT : c_test_arr_t := (
         -- === BEGIN BENCH_NO_COPROC_TEST_IMEM_INIT ===
         X"37",
-        X"31",
+        X"21",
         X"00",
         X"F0",
         X"33",

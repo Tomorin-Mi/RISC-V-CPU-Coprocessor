@@ -46,7 +46,7 @@ package assignment is
     constant IMEM_INIT_ACTIVE_PROGRAM : imem_init_vec_t := (
         -- === BEGIN SYNTH_IMEM_INIT ===
         X"37",
-        X"31",
+        X"21",
         X"00",
         X"F0",
         X"33",

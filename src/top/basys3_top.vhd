@@ -213,7 +213,7 @@ begin
     );
 
     board_data_memory_inst: board_data_memory generic map (
-        memory_size => memory_size
+        memory_size => synth_memory_size
     ) port map (
         clk => clk,
         rst => reset_button,

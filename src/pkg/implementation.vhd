@@ -44,8 +44,15 @@ package implementation is
     -- Instruction array.
     type instructions_t is array (natural range <>) of std_logic_vector(31 downto 0);
 
-    -- RAM size. We're using BRAMs for memory, and hence this is limited to the puny xc7a35t's ~219KiB of BRAM.
+    -- RAM size. We're using BRAMs for memory, and hence this is limited to the puny xc7a35t's ~219KiB of BRAM. Since
+    -- the one we actually synthesize interleaves four segments, and since we synthesize it using 8-bit blocks, it will
+    -- round up to the x9 configuration, pushing the closest 'round' number to that of 192KiB up to 216KiB, with our
+    -- address range totalling with this to cause overutilization of the BRAMs. Hence when synthesizing, we drop this
+    -- to 128KiB, and all of the synth C programs link against that as the ceiling of memory.
     constant MEMORY_SIZE : positive := 196608;
+
+    -- Not even enough to run MS-DOS (>=5.0).
+    constant SYNTH_MEMORY_SIZE : positive := 131072;
 
     type memory_op_width_t is (
         BYTE,
