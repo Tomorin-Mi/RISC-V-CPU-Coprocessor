@@ -22,7 +22,7 @@ architecture tb of coprocessor_tb is
 
 
     constant MEM_SIZE : natural := 8192;
-
+    constant STATUS_OFF : natural := 16#FFF#;
     constant OFF_B : natural := 128;
     constant OFF_C : natural := 512;
     constant OFF_A : natural := 1024;
@@ -166,6 +166,7 @@ begin
             b : std_logic_vector (REGISTER_WIDTH - 1 downto 0);
             dst_off : natural
         ) is
+            variable cycles : natural := 0;
         begin
             op <= operation;
             src_a <= abs_addr(src_off);
@@ -186,11 +187,33 @@ begin
             check(busy = '1', "busy did not assert after the enable pulse");
 
 
-            -- waits till instruction has finished
             while busy = '1' loop
                 wait until rising_edge(clk);
+                cycles := cycles + 1;
                 wait for 1 ns;
+
+                if cycles = 1 then
+                    check_equal(
+                        to_integer(unsigned(mem.load(STATUS_OFF))),
+                        0,
+                        "status was not cleared"
+                    );
+                end if;
             end loop;
+
+            check_equal(
+                to_integer(unsigned(mem.load(STATUS_OFF))),
+                1,
+                "status was not set after completion"
+            );
+
+            if operation = OP_VADD then
+                check_equal(cycles, 258, "VADD cycle count mismatch");
+            else
+                check_equal(cycles, 194, "coprocessor cycle count mismatch");
+            end if;
+
+            report "coprocessor cycles = " & integer'image(cycles) severity note;
         end procedure;
 
         --checks if values are placed correctly
@@ -239,6 +262,16 @@ begin
                 issue(OP_VADD, OFF_B, abs_addr(OFF_B), OFF_A);
                 check_vector(OFF_A, expected, "vadd_same");
 
+            elsif run("vadd_wrap") then
+                fill_vector(OFF_B, 200);
+                fill_vector(OFF_C, 100);
+                for i in 0 to VEC_LEN - 1 loop
+                    expected(i) := 44;
+                end loop;
+
+                issue(OP_VADD, OFF_B, abs_addr(OFF_C), OFF_A);
+                check_vector(OFF_A, expected, "vadd_wrap");
+
             --Vector scaling tests
             elsif run("vscale_by_zero") then
                 fill_vector(OFF_B, 16#7F#);
@@ -266,6 +299,15 @@ begin
                 issue(OP_VSCALE, OFF_B, X"00000002", OFF_A);
                 check_vector(OFF_A, expected, "vscale_by_two");
 
+            elsif run("vscale_wrap") then
+                fill_vector(OFF_B, 200);
+                for i in 0 to VEC_LEN - 1 loop
+                    expected(i) := 144;
+                end loop;
+
+                issue(OP_VSCALE, OFF_B, X"00000002", OFF_A);
+                check_vector(OFF_A, expected, "vscale_wrap");
+
 
             elsif run("vscale_element_independence") then
                 -- cehcks other element A does not change
@@ -282,12 +324,12 @@ begin
             -- vector clipping tests
             elsif run("vclip_overflow") then
                 for i in 0 to VEC_LEN - 1 loop
-                    mem_store(OFF_B + i,i);
-                    expected(i) := i;
+                    mem_store(OFF_B + i, 64 + i);
+                    expected(i) := 64;
                 end loop;
 
                 issue(OP_VCLIP, OFF_B, X"00000000", OFF_A);
-                check_vector(OFF_A, expected, "vclip_below");
+                check_vector(OFF_A, expected, "vclip_overflow");
 
             elsif run("vclip_no_clip") then
                 for i in 0 to VEC_LEN - 1 loop
@@ -297,6 +339,38 @@ begin
 
                 issue(OP_VCLIP, OFF_B, X"00000000", OFF_A);
                 check_vector(OFF_A, expected, "vclip_no_clip");
+
+            elsif run("reset_aborts_in_flight") then
+                fill_vector(OFF_B, 10);
+                fill_vector(OFF_C, 20);
+
+                op <= OP_VADD;
+                src_a <= abs_addr(OFF_B);
+                src_b <= abs_addr(OFF_C);
+                dest <= abs_addr(OFF_A);
+                en <= '1';
+
+                wait until rising_edge(clk);
+                en <= '0';
+                wait for 1 ns;
+                check(busy = '1', "busy did not assert");
+
+                for i in 0 to 7 loop
+                    wait until rising_edge(clk);
+                end loop;
+
+                rst <= '1';
+                wait for 1 ns;
+                check(busy = '0', "reset did not abort the operation");
+                check_equal(
+                    to_integer(unsigned(mem.load(STATUS_OFF))),
+                    0,
+                    "aborted operation incorrectly completed"
+                );
+
+                rst <= '0';
+                wait until rising_edge(clk);
+                wait for 1 ns;
             end if;
         end loop;
 

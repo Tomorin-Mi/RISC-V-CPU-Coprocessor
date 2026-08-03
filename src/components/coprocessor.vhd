@@ -30,18 +30,17 @@ entity coprocessor is
     end entity;
 
     architecture rtl of coprocessor is
-        constant VECTOR_LEN : positive := 64;
-
         type state_t is (IDLE, CLEAR_STATUS, READ_A, READ_B, WRITE_BACK, ADVANCE, WRITE_STATUS);
         signal state : state_t := IDLE;
-        signal index : natural range 0 to VECTOR_LEN - 1 := 0;
+        signal index : natural range 0 to COPROC_VECTOR_LEN - 1 := 0;
 
-        signal latched_op : funct3_t;
-        signal latched_src_a : std_logic_vector (REGISTER_WIDTH - 1 downto 0);
-        signal latched_src_b : std_logic_vector (REGISTER_WIDTH - 1 downto 0);
-        signal latched_dest : std_logic_vector (REGISTER_WIDTH - 1 downto 0);
+        signal latched_op : funct3_t := OP_VADD;
+        signal latched_src_a : std_logic_vector (REGISTER_WIDTH - 1 downto 0) := (others => '0');
+        signal latched_src_b : std_logic_vector (REGISTER_WIDTH - 1 downto 0) := (others => '0');
+        signal latched_dest : std_logic_vector (REGISTER_WIDTH - 1 downto 0) := (others => '0');
 
-        signal element_a, element_b, result : std_logic_vector (7 downto 0);
+        signal element_a, element_b : std_logic_vector (7 downto 0) := (others => '0');
+        signal result : std_logic_vector (7 downto 0) := (others => '0');
     begin
       busy <= '0' 
         when state = IDLE 
@@ -90,10 +89,24 @@ entity coprocessor is
           if rst = '1' then
             state <= IDLE;
             index <= 0;
-          elsif rising_edge(clk) then
+            latched_op <= OP_VADD;
+            latched_src_a <= (others => '0');
+            latched_src_b <= (others => '0');
+            latched_dest <= (others => '0');
+            element_a <= (others => '0');
+            element_b <= (others => '0');
+        elsif rising_edge(clk) then
+            assert not (state /= IDLE and en = '1')
+                report "Coprocessor received a request while busy"
+                severity failure;
+
             case state is
               when IDLE =>
                 if en = '1' then
+                  assert op = OP_VADD or op = OP_VSCALE or op = OP_VCLIP
+                  report "Coprocessor received an illegal operation"
+                  severity failure;
+
                   latched_op <= op;
                   latched_src_a <= src_a;
                   latched_src_b <= src_b;
@@ -124,7 +137,7 @@ entity coprocessor is
                 state <= ADVANCE;
               
               when ADVANCE =>
-                if index = VECTOR_LEN - 1 then
+                if index = COPROC_VECTOR_LEN - 1 then
                   state <= WRITE_STATUS;
                 else
                   index <= index + 1;
@@ -137,6 +150,4 @@ entity coprocessor is
           end if;
         end process;
     end architecture;
-
-
 
