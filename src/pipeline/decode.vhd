@@ -153,6 +153,7 @@ begin
                 branch_cond <= false;
                 memory_write_data <= (others => '0');
                 memory_write_data_addr <= 0;
+                branch_vector <= (others => '0');
             when OP_IMM =>
                 register_write_en <= '1';
                 operand_2 <= sign_extend(get_imm12(instr), REGISTER_WIDTH);
@@ -161,6 +162,7 @@ begin
                 branch_cond <= false;
                 memory_write_data <= (others => '0');
                 memory_write_data_addr <= 0;
+                branch_vector <= (others => '0');
             when OP_BRANCH =>
                 -- Load the branch comparator and compute the vector, which is highly
                 -- fragmented.
@@ -186,6 +188,7 @@ begin
                     when B_BGEU =>
                         branch_cond <= unsigned(bc_effective_operand_1) >= unsigned(bc_effective_operand_2);
                     when others =>
+                        branch_cond <= false;
                         report "Encountered unknown branch operator " & to_string(alu_op) severity warning;
                 end case;
                 
@@ -200,6 +203,7 @@ begin
                 memory_write_data_addr <= 0;
                 branch_cond <= false;
                 operand_2 <= sign_extend(get_imm12(instr), REGISTER_WIDTH);
+                branch_vector <= (others => '0');
             when OP_STORE =>
                 opcode_type <= S;
                 branch_cond <= false;
@@ -208,6 +212,7 @@ begin
                 memory_write_data <= register_file_reg_b_data;
                 memory_write_data_addr <= to_integer(unsigned(get_rs2(instr)));
                 operand_2 <= sign_extend(get_imms(instr), REGISTER_WIDTH);
+                branch_vector <= (others => '0');
             when OP_JAL =>
                 opcode_type <= J;
 
@@ -246,6 +251,9 @@ begin
                 memory_write_data <= (others => '0');
                 memory_write_data_addr <= 0;
                 opcode_type <= S;
+                branch_vector <= (others => '0');
+                operand_2 <= (others => '0');
+                register_write_src <= ALU;
             when OP_SYSTEM =>
                 -- In our light implementation, we don't provide ECALL or EBREAK, so we'll stub
                 -- these. Eventually we will by allowing EBREAK to halt the processor as a breakpoint,
@@ -255,6 +263,9 @@ begin
                 memory_write_data <= (others => '0');
                 memory_write_data_addr <= 0;
                 opcode_type <= S;
+                branch_vector <= (others => '0');
+                operand_2 <= (others => '0');
+                register_write_src <= ALU;
             when OP_LUI =>
                 -- This is functionally the same as an immediate ALU operation, albeit with no operand.
                 u_type_immediate := get_immu(instr);
@@ -266,6 +277,7 @@ begin
                 memory_write_data <= (others => '0');
                 memory_write_data_addr <= 0;
                 opcode_type <= U;
+                branch_vector <= (others => '0');
             when OP_AUIPC =>
                 u_type_immediate := get_immu(instr);
                 operand_2(operand_2'length - 1 downto operand_2'length - u_type_immediate'length) <= u_type_immediate;
@@ -276,12 +288,18 @@ begin
                 memory_write_data <= (others => '0');
                 memory_write_data_addr <= 0;
                 opcode_type <= U;
+                branch_vector <= (others => '0');
             when others =>
                 -- TODO
                 branch_cond <= false;
                 memory_write_data <= (others => '0');
                 memory_write_data_addr <= 0;
-                opcode_type <= R;
+                opcode_type <= I;
+                branch_vector <= (others => '0');
+                register_write_src <= ALU;
+                -- This shouldn't happen in practice. It does however happen if this stage is mistakenly forwarded,
+                -- upon which the humerous constant there is easy to identify in a simulation readout.
+                operand_2 <= X"DEADBEEF";
                 assert rst = '1' or valid_in = '0'
                     report "Encountered unimplemented opcode " & to_string(get_opcode(instr))
                     severity failure;

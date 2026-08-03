@@ -85,9 +85,10 @@ architecture behavioural of core is
     signal memory_validity_candidate : std_logic;
 
     -- Branch comparator mappings.
-    signal take_branch        : boolean;
-    signal branch_vector      : std_logic_vector (REGISTER_WIDTH - 1 downto 0);
-    signal branch_vector_type : branch_vector_t;
+    signal take_branch             : boolean;
+    signal branch_vector           : std_logic_vector (REGISTER_WIDTH - 1 downto 0);
+    signal branch_vector_candidate : std_logic_vector (REGISTER_WIDTH - 1 downto 0);
+    signal branch_vector_type      : branch_vector_t;
 
     -- Data memory mappings. This goes to the interconnect, which acts as a switch for memory
     -- requests transparent to pipeline logic.
@@ -569,7 +570,7 @@ begin
         end if;
     end process;
 
-    fetch_clock: process (rst, clk, if_id_out) begin
+    fetch_clock: process (rst, clk, if_id_out, dmem_stall_latch, branch_stall) begin
         if rst = '1' then
             if_id_reg.valid <= '0';
         elsif rising_edge(clk) and not (?? branch_stall) and not (?? dmem_stall_latch) then
@@ -606,12 +607,13 @@ begin
         branch_comparator_operand_2_override => operand_2_branch_hazard,
         branch_comparator_operand_2_override_val => operand_2_branch_hazard_override_val,
         take_branch => take_branch,
-        branch_vector(REGISTER_WIDTH - 1 downto 0) => branch_vector(REGISTER_WIDTH - 1 downto 0),
+        branch_vector => branch_vector_candidate,
         -- TODO rename - this one's unclear.
         branch_vector_abs => branch_vector_type,
         is_lui => id_ex_out.is_lui
     );
 
+    branch_vector(REGISTER_WIDTH - 1 downto 1) <= branch_vector_candidate(REGISTER_WIDTH - 1 downto 1);
     branch_vector(0) <= '0';
     id_ex_out.instr_pc <= if_id_reg.instruction_pc;
 
@@ -623,7 +625,7 @@ begin
         end if;
     end process;
 
-    decode_clock: process (rst, clk, id_ex_out) begin
+    decode_clock: process (rst, clk, id_ex_out, dmem_stall_latch) begin
         if rst = '1' then
             id_ex_reg.valid <= '0';
         elsif rising_edge(clk) and not (?? dmem_stall_latch) then
@@ -659,7 +661,7 @@ begin
         is_lui => id_ex_reg.is_lui
     );
 
-    execute_clock: process (rst, clk, ex_mem_out) begin
+    execute_clock: process (rst, clk, ex_mem_out, dmem_stall_latch) begin
         if rst = '1' then
             ex_mem_reg.valid <= '0';
         elsif rising_edge(clk) and not (?? dmem_stall_latch) then
@@ -704,7 +706,7 @@ begin
         end if;
     end process;
 
-    memory_clock: process (rst, clk, mem_wb_out) begin
+    memory_clock: process (rst, clk, mem_wb_out, dmem_stall_latch) begin
         if rst = '1' then
             mem_wb_reg.valid <= '0';
         -- TODO there's an annoying race here where if a write to a register clears

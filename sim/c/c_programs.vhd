@@ -84,12 +84,16 @@ begin
         end loop;
     end process;
 
-    imem_proc: process (imem_addr, instr_mem_array)
+    imem_proc: process (imem_addr, instr_mem_array, rst)
         variable valid : std_logic := '0';
         variable base_idx : integer;
     begin
         valid := '1' when unsigned(imem_addr(REGISTER_WIDTH - 2 downto 0)) <= INSTR_MEMORY_SIZE - 4 else '0';
         imem_valid <= valid;
+
+        if imem_addr(31) /= '1' then
+            assert (?? rst) report "imem addr out of range: " & to_string(imem_addr) severity error;
+        end if;
 
         if ?? valid then
             base_idx := to_integer(unsigned(imem_addr(REGISTER_WIDTH - 2 downto 0)));

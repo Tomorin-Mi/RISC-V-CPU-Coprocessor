@@ -61,7 +61,7 @@ begin
     register_write_src <= register_write_src_in;
     register_write_value <= register_write_value_in;
     register_write_addr <= register_write_addr_in;
-    valid <= valid_in;
+    valid <= '1' when (?? valid_in) and (register_write_src /= MEM or (?? data_mem_valid)) else '0';
 
     -- For now, this is combinational to data memory. Eventually though,
     -- this will get complicated once we can no longer assume each of these
@@ -70,7 +70,7 @@ begin
     data_mem_write_en <= memory_write_en and valid_in;
 
     -- It's valid, and coming from memory, hence the read actually matters.
-    read_operation_active <= '1' when (?? valid_in) and register_write_src = MEM and (?? register_write_en);
+    read_operation_active <= '1' when (?? valid_in) and register_write_src = MEM and (?? register_write_en) else '0';
 
     process (memory_write_data, memory_operation_width) is
     begin
