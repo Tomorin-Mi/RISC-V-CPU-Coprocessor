@@ -30,6 +30,7 @@ architecture tb of c_program_tb is
         port (
             clk : in std_logic;
             rst : in std_logic;
+            clk_en : in std_logic := '1';
             instr_mem_addr : out std_logic_vector (REGISTER_WIDTH - 1 downto 0);
             instr_mem_data : in std_logic_vector (INSTRUCTION_WIDTH - 1 downto 0);
             instr_mem_valid : in std_logic;
@@ -38,7 +39,11 @@ architecture tb of c_program_tb is
             data_mem_valid : in std_logic;
             data_mem_write_en : out std_logic;
             data_mem_write_data : out std_logic_vector (REGISTER_WIDTH - 1 downto 0);
-            data_mem_write_width : out natural range 1 to 4
+            data_mem_write_width : out natural range 1 to 4;
+            coproc_mem_addr : out std_logic_vector (REGISTER_WIDTH - 1 downto 0);
+            coproc_mem_read_data : in std_logic_vector (7 downto 0);
+            coproc_mem_write_en : out std_logic;
+            coproc_mem_write_data : out std_logic_vector (7 downto 0)
         );
     end component;
 
@@ -57,6 +62,15 @@ architecture tb of c_program_tb is
     signal dmem_write_data : std_logic_vector (REGISTER_WIDTH - 1 downto 0);
     signal dmem_write_width : natural range 1 to 4;
 
+    signal coproc_mem_addr : std_logic_vector (REGISTER_WIDTH - 1 downto 0);
+    signal coproc_mem_read_data : std_logic_vector (7 downto 0);
+    signal coproc_mem_write_en : std_logic;
+    signal coproc_mem_write_data : std_logic_vector (7 downto 0);
+    signal coproc_dispatch_spy : std_logic;
+    signal cycles_since_reset : natural := 0;
+    signal coproc_dispatch_count : natural := 0;
+    signal coproc_write_count : natural := 0;
+
     -- Units of bytes
     constant INSTR_MEMORY_SIZE : natural := 4096;
     -- Units of bytes
@@ -66,7 +80,7 @@ architecture tb of c_program_tb is
     type dmem_array_t is array (0 to DATA_MEMORY_SIZE - 1) of std_logic_vector(7 downto 0);
     signal instr_mem_array : imem_array_t;
     signal data_mem_array  : dmem_array_t := (others => (others => '0'));
-    signal data_mem_array_reset  : dmem_array_t;
+    signal data_mem_array_reset  : dmem_array_t := (others => (others => '0'));
 
     signal reg_file_spy : regfile_arr_t;
 begin
@@ -77,11 +91,34 @@ begin
         end loop;
     end process;
 
+    counters: process (clk, rst)
+    begin
+        if rst = '1' then
+            cycles_since_reset <= 0;
+            coproc_dispatch_count <= 0;
+            coproc_write_count <= 0;
+        elsif rising_edge(clk) then
+            cycles_since_reset <= cycles_since_reset + 1;
+            if coproc_dispatch_spy = '1' then
+                coproc_dispatch_count <= coproc_dispatch_count + 1;
+            end if;
+            if coproc_mem_write_en = '1' then
+                coproc_write_count <= coproc_write_count + 1;
+            end if;
+        end if;
+    end process;
+
     imem_proc: process (imem_addr, instr_mem_array)
         variable valid : std_logic := '0';
         variable base_idx : integer;
     begin
-        valid := '1' when unsigned(imem_addr(REGISTER_WIDTH - 2 downto 0)) <= INSTR_MEMORY_SIZE - 4 else '0';
+        valid := '0';
+        if not is_x(imem_addr) then
+            valid := '1'
+                when unsigned(imem_addr(REGISTER_WIDTH - 2 downto 0)) <=
+                     INSTR_MEMORY_SIZE - 4
+                else '0';
+        end if;
         imem_valid <= valid;
 
         if ?? valid then
@@ -98,22 +135,40 @@ begin
     end process;
 
     dmem_proc: process (all)
-    variable dmem_ok, imem_ok, imem_region, aligned : boolean;
-    variable dmem_idx, imem_idx : integer;
+    variable dmem_ok, imem_ok, imem_region, aligned, coproc_ok : boolean;
+    variable dmem_addr_known, coproc_addr_known : boolean;
+    variable dmem_idx, imem_idx, coproc_idx : integer;
     begin
-        dmem_idx := to_integer(unsigned(dmem_addr(REGISTER_WIDTH - 5 downto 0)));
-        imem_idx := to_integer(unsigned(dmem_addr(REGISTER_WIDTH - 2 downto 0)));
+        dmem_idx := 0;
+        imem_idx := 0;
+        coproc_idx := 0;
+        dmem_addr_known := not is_x(dmem_addr);
+        coproc_addr_known := not is_x(coproc_mem_addr);
 
-        imem_region := dmem_addr(31 downto 30) = "10";
-        dmem_ok := dmem_idx <= DATA_MEMORY_SIZE - 4;
+        if dmem_addr_known then
+            dmem_idx := to_integer(
+                unsigned(dmem_addr(REGISTER_WIDTH - 5 downto 0)));
+            imem_idx := to_integer(
+                unsigned(dmem_addr(REGISTER_WIDTH - 2 downto 0)));
+        end if;
+
+        if coproc_addr_known then
+            coproc_idx := to_integer(
+                unsigned(coproc_mem_addr(REGISTER_WIDTH - 5 downto 0)));
+        end if;
+
+        imem_region := dmem_addr_known and dmem_addr(31 downto 30) = "10";
+        dmem_ok := dmem_addr_known and dmem_idx <= DATA_MEMORY_SIZE - 4;
         imem_ok := imem_region and imem_idx <= INSTR_MEMORY_SIZE - 4;
+        coproc_ok := coproc_addr_known and
+                     coproc_mem_addr(31 downto 28) = X"C" and
+                     coproc_idx <= DATA_MEMORY_SIZE - 1;
 
         aligned :=
             dmem_write_width = 1 or
             (dmem_write_width = 2 and dmem_addr(0) = '0') or
             (dmem_write_width = 4 and dmem_addr(1 downto 0) = "00");
 
-        -- Read from IMEM for const data, otherwise read from DMEM.
         if imem_ok then
             dmem_data(31 downto 24) <= instr_mem_array(imem_idx);
             dmem_data(23 downto 16) <= instr_mem_array(imem_idx + 1);
@@ -133,40 +188,63 @@ begin
             dmem_valid <= '0';
         end if;
 
-        -- Reset or write to DMEM.
+        if coproc_ok then
+            coproc_mem_read_data <= data_mem_array(coproc_idx);
+        else
+            coproc_mem_read_data <= (others => '0');
+        end if;
+
         if rst = '1' then
             data_mem_array <= data_mem_array_reset;
 
-        elsif rising_edge(clk) and dmem_write_en = '1' then
-            if imem_region then
-                assert false report "Attempted write to program ROM" severity error;
+        elsif rising_edge(clk) then
+            if dmem_write_en = '1' then
+                if imem_region then
+                    assert false report "Attempted write to program ROM" severity error;
 
-            elsif not dmem_ok then
-                assert false report "Write outside simulated DMEM" severity error;
+                elsif not dmem_ok then
+                    assert false report "Write outside simulated DMEM" severity error;
 
-            elsif not aligned then
-                assert false
-                    report "Misaligned write at " & to_hstring(unsigned(dmem_addr))
-                    severity warning;
+                elsif not aligned then
+                    assert false
+                        report "Misaligned write at " & to_hstring(unsigned(dmem_addr))
+                        severity warning;
 
-            else
-                case dmem_write_width is
-                    when 4 =>
-                        data_mem_array(dmem_idx)     <= dmem_write_data(31 downto 24);
-                        data_mem_array(dmem_idx + 1) <= dmem_write_data(23 downto 16);
-                        data_mem_array(dmem_idx + 2) <= dmem_write_data(15 downto 8);
-                        data_mem_array(dmem_idx + 3) <= dmem_write_data(7 downto 0);
+                else
+                    case dmem_write_width is
+                        when 4 =>
+                            data_mem_array(dmem_idx)     <= dmem_write_data(31 downto 24);
+                            data_mem_array(dmem_idx + 1) <= dmem_write_data(23 downto 16);
+                            data_mem_array(dmem_idx + 2) <= dmem_write_data(15 downto 8);
+                            data_mem_array(dmem_idx + 3) <= dmem_write_data(7 downto 0);
 
-                    when 2 =>
-                        data_mem_array(dmem_idx)     <= dmem_write_data(15 downto 8);
-                        data_mem_array(dmem_idx + 1) <= dmem_write_data(7 downto 0);
+                        when 2 =>
+                            data_mem_array(dmem_idx)     <= dmem_write_data(15 downto 8);
+                            data_mem_array(dmem_idx + 1) <= dmem_write_data(7 downto 0);
 
-                    when 1 =>
-                        data_mem_array(dmem_idx) <= dmem_write_data(7 downto 0);
+                        when 1 =>
+                            data_mem_array(dmem_idx) <= dmem_write_data(7 downto 0);
 
-                    when others =>
-                        report "Invalid memory write width" severity error;
-                end case;
+                        when others =>
+                            report "Invalid memory write width" severity error;
+                    end case;
+                end if;
+            end if;
+
+            if coproc_mem_write_en = '1' then
+                assert coproc_ok
+                    report "Coprocessor write outside simulated DMEM"
+                    severity failure;
+
+                assert not (dmem_write_en = '1' and dmem_ok and
+                    coproc_idx >= dmem_idx and
+                    coproc_idx < dmem_idx + dmem_write_width)
+                    report "CPU/coprocessor simulated DMEM write collision"
+                    severity failure;
+
+                if coproc_ok then
+                    data_mem_array(coproc_idx) <= coproc_mem_write_data;
+                end if;
             end if;
         end if;
     end process;
@@ -174,6 +252,7 @@ begin
     uut: core port map (
         clk => clk,
         rst => rst,
+        clk_en => '1',
         instr_mem_addr => imem_addr,
         instr_mem_data => imem_data,
         instr_mem_valid => imem_valid,
@@ -182,13 +261,76 @@ begin
         data_mem_valid => dmem_valid,
         data_mem_write_data => dmem_write_data,
         data_mem_write_en => dmem_write_en,
-        data_mem_write_width => dmem_write_width
+        data_mem_write_width => dmem_write_width,
+        coproc_mem_addr => coproc_mem_addr,
+        coproc_mem_read_data => coproc_mem_read_data,
+        coproc_mem_write_en => coproc_mem_write_en,
+        coproc_mem_write_data => coproc_mem_write_data
     );
 
     -- We will continue to use this for introspection. Later tests should not do this.
     reg_file_spy <= << signal .c_program_tb.uut.register_file_inst.regfile_arr : regfile_arr_t >>;
+    coproc_dispatch_spy <= << signal .c_program_tb.uut.coproc_dispatch : std_logic >>;
 
-    test_main: process begin
+    test_main: process
+        procedure run_coproc_sensorbench(switch_value : natural) is
+        begin
+            for i in 0 to SENSORBENCH_COPROC_TEST_IMEM_INIT'length - 1 loop
+                instr_mem_array(i) <= SENSORBENCH_COPROC_TEST_IMEM_INIT(i);
+            end loop;
+
+            instr_mem_array(
+                SENSORBENCH_COPROC_TEST_IMEM_INIT'length
+                to instr_mem_array'length - 1
+            ) <= (others => (others => '0'));
+
+            data_mem_array_reset <= (
+                16#4005# => std_logic_vector(to_unsigned(switch_value, 8)),
+                others => (others => '0'));
+
+            wait for 1 ps;
+            rst <= '1';
+            wait for CLOCK_PERIOD * 3;
+            wait until falling_edge(clk);
+            rst <= '0';
+
+            wait until
+                dmem_write_en = '1' and dmem_addr = IO_SEGOUT_HI
+                for CLOCK_PERIOD * 200000;
+        end procedure;
+
+        procedure check_coproc_sensorbench(
+            expected_alarm_count : natural;
+            expected_sum : natural;
+            expected_hash : std_logic_vector(31 downto 0);
+            expected_sensitivity : natural
+        ) is
+        begin
+            wait for CLOCK_PERIOD * 8;
+            wait until falling_edge(clk);
+
+            check_equal(coproc_dispatch_count, 3,
+                "SensorBench did not dispatch exactly three custom instructions");
+            check_equal(coproc_write_count, 198,
+                "Unexpected number of coprocessor DMEM writes");
+            check_equal(unsigned(data_mem_array(16#0FFF#)), 1,
+                "Coprocessor completion status was not set");
+            check_equal(unsigned(data_mem_array(16#4001#)), expected_alarm_count,
+                "Incorrect coprocessor SensorBench display low byte");
+            check_equal(unsigned(data_mem_array(16#4002#)), 0,
+                "Incorrect coprocessor SensorBench display high byte");
+            check_equal(unsigned(reg_file_spy(18)), expected_alarm_count,
+                "Incorrect coprocessor SensorBench alarm count in x18");
+            check_equal(unsigned(reg_file_spy(19)), expected_sum,
+                "Incorrect coprocessor SensorBench risk sum in x19");
+            check_equal(unsigned(reg_file_spy(20)), unsigned(expected_hash),
+                "Incorrect coprocessor SensorBench hash in x20");
+            check_equal(unsigned(reg_file_spy(21)), 1,
+                "Coprocessor SensorBench did not report PASS in x21");
+            check_equal(unsigned(reg_file_spy(22)), expected_sensitivity,
+                "Incorrect coprocessor SensorBench sensitivity in x22");
+        end procedure;
+    begin
         test_runner_setup(runner, runner_cfg);
 
         while test_suite loop
@@ -361,6 +503,9 @@ begin
                     dmem_write_en = '1' and dmem_addr = IO_SEGOUT_HI
                     for CLOCK_PERIOD * 200000;
 
+                report "SensorBench CPU-only completion cycles: " &
+                       to_string(cycles_since_reset);
+
                 wait for CLOCK_PERIOD * 8;
                 wait until falling_edge(clk);
 
@@ -407,6 +552,22 @@ begin
                     1,
                     "Incorrect SensorBench sensitivity in x22"
                 );
+
+            elsif run("Sensor benchmark CPU and coprocessor works end-to-end") then
+                run_coproc_sensorbench(0);
+                report "SensorBench CPU+coprocessor x1 completion cycles: " &
+                       to_string(cycles_since_reset);
+                check_coproc_sensorbench(5, 1754, X"E783FFE0", 1);
+
+                run_coproc_sensorbench(1);
+                report "SensorBench CPU+coprocessor x2 completion cycles: " &
+                       to_string(cycles_since_reset);
+                check_coproc_sensorbench(39, 3090, X"45B8D218", 2);
+
+                run_coproc_sensorbench(2);
+                report "SensorBench CPU+coprocessor x3 completion cycles: " &
+                       to_string(cycles_since_reset);
+                check_coproc_sensorbench(52, 3601, X"09ACC007", 3);
             end if;
         end loop;
 
