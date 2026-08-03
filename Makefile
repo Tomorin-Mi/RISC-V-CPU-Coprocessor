@@ -57,9 +57,11 @@ validate_vivado_presence:
 		exit 1; \
 	fi
 
+VUNIT_OUTPUT_PATH := /tmp/vunit_out
+
 test: validate_test_environment
 	@echo "Running unit tests..."
-	@$(PYTHON) ./run.py --gtkwave-fmt=ghw -p $(CORECOUNT)
+	@$(PYTHON) ./run.py --gtkwave-fmt=ghw -p $(CORECOUNT) -o $(VUNIT_OUTPUT_PATH)
 
 verify:
 	@echo "This functionality is not yet implemented."
@@ -71,7 +73,7 @@ build: bitstream
 
 clean:
 	@echo "Cleaning VUnit files..."
-	rm -rf vunit_out
+	rm -rf vunit_out $(VUNIT_OUTPUT_PATH)
 	@echo "Cleaning Vivado files..."
 	rm -rf vivado .Xil impl_stats.json board.bit
 	@echo "Cleaning RISC-V build artifacts..."
