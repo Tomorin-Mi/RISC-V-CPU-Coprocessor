@@ -44,7 +44,9 @@ package implementation is
     type instructions_t is array (natural range <>) of std_logic_vector(31 downto 0);
 
     -- RAM size. We're using BRAMs for memory, and hence this is limited to the puny xc7a35t's ~219KiB of BRAM.
-    constant MEMORY_SIZE : positive := 1024;
+    -- SensorBench uses the last byte (offset 0xFFF) as the coprocessor
+    -- completion flag, so the shared data memory must cover a full 4 KiB.
+    constant MEMORY_SIZE : positive := 4096;
 
     type memory_op_width_t is (
         BYTE,
@@ -91,7 +93,6 @@ package implementation is
         memory_write_data : std_logic_vector (REGISTER_WIDTH - 1 downto 0);
         is_lui : std_logic;
 
-        --COPROCESSOR CONTROL SIGNAL / OP CODE
         coproc_en : std_logic;
         coproc_op : funct3_t;
     end record;
@@ -107,10 +108,9 @@ package implementation is
         memory_read_unsigned : std_logic;
         memory_write_data : std_logic_vector (REGISTER_WIDTH - 1 downto 0);
 
-        --COPROCESSOR CONTROL SIGNAL / OP CODE / rs1 address
         coproc_en : std_logic;
         coproc_op : funct3_t;
-        coproc_src_a : std_logic_vector (REGISTER_WIDTH - 1 downto 0); 
+        coproc_src_a : std_logic_vector (REGISTER_WIDTH - 1 downto 0);
     end record;
 
     type mem_wb_reg_t is record

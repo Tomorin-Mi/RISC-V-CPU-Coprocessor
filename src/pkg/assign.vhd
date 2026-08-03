@@ -38,9 +38,9 @@ package assignment is
     constant OP_VSCALE : funct3_t := "001";
     constant OP_VCLIP : funct3_t := "010";
 
-    --Constants for coprocesser
+    -- The current accelerator operates on fixed 64-element, unsigned 8-bit
+    -- vectors.  The status byte is the final byte of the 4 KiB shared DMEM.
+    constant COPROC_VECTOR_LEN : positive := 64;
     constant VCLIP_MAX : std_logic_vector(7 downto 0) := X"40";
-    constant COPROC_STATUS_ADDR: std_logic_vector(REGISTER_WIDTH - 1 downto 0) := X"C0000FFF";
-
-
+    constant COPROC_STATUS_ADDR : std_logic_vector(REGISTER_WIDTH - 1 downto 0) := X"C0000FFF";
 end package;

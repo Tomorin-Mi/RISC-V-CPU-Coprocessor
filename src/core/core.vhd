@@ -12,6 +12,9 @@ entity core is
     port (
         clk : in std_logic;
         rst : in std_logic;
+        -- Synchronous CPU clock enable.  The coprocessor deliberately keeps
+        -- running after a dispatched operation while the CPU is paused.
+        clk_en : in std_logic := '1';
         instr_mem_addr : out std_logic_vector (REGISTER_WIDTH - 1 downto 0);
         instr_mem_data : in std_logic_vector (INSTRUCTION_WIDTH - 1 downto 0);
         instr_mem_valid : in std_logic;
@@ -22,9 +25,6 @@ entity core is
         data_mem_write_data : out std_logic_vector (REGISTER_WIDTH - 1 downto 0);
         data_mem_write_width : out natural range 1 to 4;
 
-        -- Once IO branch is merged, route this through a
-        -- memory/coproc/IO interconnect (src/components/memory_io_interconnect.vhd
-        -- on that branch) instead of a raw second DMEM port here:
         coproc_mem_addr       : out std_logic_vector (REGISTER_WIDTH - 1 downto 0);
         coproc_mem_read_data  : in  std_logic_vector (7 downto 0) := (others => '0');
         coproc_mem_write_en   : out std_logic;
@@ -33,19 +33,72 @@ entity core is
 end core;
 
 architecture behavioural of core is
-    signal pc : std_logic_vector (REGISTER_WIDTH - 1 downto 0) := RESET_VECTOR;
-    -- This is eventually driven by the fetch stage once we include non-combinational
-    -- instruction memory. For now though, it's fixed to a constant '1'.
-    constant pc_en : std_logic := '1';
+    constant IF_ID_RESET : if_id_reg_t := (
+        valid => '0',
+        instruction => (others => '0'),
+        instruction_pc => RESET_VECTOR
+    );
 
-    signal if_id_reg : if_id_reg_t;
-    signal if_id_out : if_id_reg_t;
-    signal id_ex_reg : id_ex_reg_t;
-    signal id_ex_out : id_ex_reg_t;
-    signal ex_mem_reg : ex_mem_reg_t;
-    signal ex_mem_out : ex_mem_reg_t;
-    signal mem_wb_reg : mem_wb_reg_t;
-    signal mem_wb_out : mem_wb_reg_t;
+    constant ID_EX_RESET : id_ex_reg_t := (
+        valid => '0',
+        opcode_type => R,
+        operand_1 => (others => '0'),
+        operand_2 => (others => '0'),
+        operand_1_addr => 0,
+        operand_2_addr => 0,
+        mem_write_addr => 0,
+        register_write_en => '0',
+        alu_op => (others => '0'),
+        alu_sub_op => (others => '0'),
+        register_write_addr => 0,
+        register_write_src => ALU,
+        instr_pc => RESET_VECTOR,
+        memory_write_en => '0',
+        memory_op_width => BYTE,
+        memory_read_unsigned => '0',
+        memory_write_data => (others => '0'),
+        is_lui => '0',
+        coproc_en => '0',
+        coproc_op => (others => '0')
+    );
+
+    constant EX_MEM_RESET : ex_mem_reg_t := (
+        valid => '0',
+        register_write_value => (others => '0'),
+        register_write_en => '0',
+        register_write_src => ALU,
+        register_write_addr => 0,
+        memory_write_en => '0',
+        memory_op_width => BYTE,
+        memory_read_unsigned => '0',
+        memory_write_data => (others => '0'),
+        coproc_en => '0',
+        coproc_op => (others => '0'),
+        coproc_src_a => (others => '0')
+    );
+
+    constant MEM_WB_RESET : mem_wb_reg_t := (
+        valid => '0',
+        register_write_value => (others => '0'),
+        register_write_src => ALU,
+        register_write_en => '0',
+        memory_write_value => (others => '0'),
+        register_write_addr => 0
+    );
+
+    signal pc : std_logic_vector (REGISTER_WIDTH - 1 downto 0) := RESET_VECTOR;
+    signal core_data_mem_write_en : std_logic;
+    signal coproc_busy : std_logic;
+    signal coproc_dispatch : std_logic;
+
+    signal if_id_reg : if_id_reg_t := IF_ID_RESET;
+    signal if_id_out : if_id_reg_t := IF_ID_RESET;
+    signal id_ex_reg : id_ex_reg_t := ID_EX_RESET;
+    signal id_ex_out : id_ex_reg_t := ID_EX_RESET;
+    signal ex_mem_reg : ex_mem_reg_t := EX_MEM_RESET;
+    signal ex_mem_out : ex_mem_reg_t := EX_MEM_RESET;
+    signal mem_wb_reg : mem_wb_reg_t := MEM_WB_RESET;
+    signal mem_wb_out : mem_wb_reg_t := MEM_WB_RESET;
 
     -- Register file mappings. The read lines are driven/read by the decoder,
     -- and the write lines by the writeback unit.
@@ -88,6 +141,7 @@ architecture behavioural of core is
     -- Branch comparator mappings.
     signal take_branch   : boolean;
     signal branch_vector : std_logic_vector(REGISTER_WIDTH - 1 downto 0);
+    signal decoded_branch_vector : std_logic_vector(REGISTER_WIDTH - 1 downto 0);
     signal branch_vector_type : branch_vector_t;
 
     component register_file is
@@ -203,7 +257,9 @@ architecture behavioural of core is
             take_branch : out boolean;
             branch_vector : out std_logic_vector (REGISTER_WIDTH - 1 downto 0);
             branch_vector_abs : out branch_vector_t;
-            is_lui : out std_logic
+            is_lui : out std_logic;
+            coproc_en : out std_logic;
+            coproc_op : out funct3_t
         );
     end component;
 
@@ -234,8 +290,6 @@ architecture behavioural of core is
             memory_read_unsigned : out std_logic;
             memory_write_data : out std_logic_vector (REGISTER_WIDTH - 1 downto 0);
             is_lui : in std_logic;
-
-            -- coprocessor definition in 
             coproc_en_in : in std_logic;
             coproc_op_in : in funct3_t;
             coproc_en : out std_logic;
@@ -287,7 +341,6 @@ architecture behavioural of core is
         );
     end component;
 
-    -- coprocessor component
     component coprocessor is
         port (
             clk : in std_logic;
@@ -298,7 +351,7 @@ architecture behavioural of core is
             src_b : in std_logic_vector (REGISTER_WIDTH - 1 downto 0);
             dest : in std_logic_vector (REGISTER_WIDTH - 1 downto 0);
             mem_addr : out std_logic_vector (REGISTER_WIDTH - 1 downto 0);
-            mem_read_data : in  std_logic_vector (7 downto 0);
+            mem_read_data : in std_logic_vector (7 downto 0);
             mem_write_en : out std_logic;
             mem_write_data : out std_logic_vector (7 downto 0);
             busy : out std_logic
@@ -308,7 +361,7 @@ begin
     pc_proc: process (clk, rst) begin
         if rst = '1' then
             pc <= RESET_VECTOR;
-        elsif rising_edge(clk) and pc_en = '1' then
+        elsif rising_edge(clk) and clk_en = '1' then
             if not (?? branch_stall) then
                 if take_branch then
                     -- While this should be a case statement to explicitly fail a simulation
@@ -338,7 +391,7 @@ begin
         register_a_addr => register_file_reg_a_addr,
         register_b_addr => register_file_reg_b_addr,
         register_write_addr => register_file_reg_write_addr,
-        register_write_en => register_file_reg_write_en,
+        register_write_en => register_file_reg_write_en and clk_en,
         register_write_data => register_file_reg_write_data,
         register_a_data => register_file_reg_a_data,
         register_b_data => register_file_reg_b_data
@@ -439,8 +492,8 @@ begin
 
     fetch_clock: process (rst, clk, if_id_out) begin
         if rst = '1' then
-            if_id_reg.valid <= '0';
-        elsif rising_edge(clk) and not (?? branch_stall) then
+            if_id_reg <= IF_ID_RESET;
+        elsif rising_edge(clk) and clk_en = '1' and not (?? branch_stall) then
             if_id_reg <= if_id_out;
         end if;
     end process;
@@ -474,13 +527,17 @@ begin
         branch_comparator_operand_2_override => operand_2_branch_hazard,
         branch_comparator_operand_2_override_val => operand_2_branch_hazard_override_val,
         take_branch => take_branch,
-        branch_vector(REGISTER_WIDTH - 1 downto 0) => branch_vector(REGISTER_WIDTH - 1 downto 0),
+        branch_vector => decoded_branch_vector,
         -- TODO rename - this one's unclear.
         branch_vector_abs => branch_vector_type,
-        is_lui => id_ex_out.is_lui
+        is_lui => id_ex_out.is_lui,
+        coproc_en => id_ex_out.coproc_en,
+        coproc_op => id_ex_out.coproc_op
     );
 
-    branch_vector(0) <= '0';
+    -- Every RV32I control-transfer target is at least two-byte aligned.  Mask
+    -- bit zero with one driver rather than resolving two drivers on the bus.
+    branch_vector <= decoded_branch_vector(REGISTER_WIDTH - 1 downto 1) & '0';
     id_ex_out.instr_pc <= if_id_reg.instruction_pc;
 
     decode_out_validity_mux: process (decode_validity_candidate, branch_stall) begin
@@ -493,8 +550,8 @@ begin
 
     decode_clock: process (rst, clk, id_ex_out) begin
         if rst = '1' then
-            id_ex_reg.valid <= '0';
-        elsif rising_edge(clk) then
+            id_ex_reg <= ID_EX_RESET;
+        elsif rising_edge(clk) and clk_en = '1' then
             id_ex_reg <= id_ex_out;
         end if;
     end process;
@@ -525,8 +582,6 @@ begin
         memory_read_unsigned => ex_mem_out.memory_read_unsigned,
         memory_write_data => ex_mem_out.memory_write_data,
         is_lui => id_ex_reg.is_lui,
-
-        --coprocessor ports
         coproc_en_in => id_ex_reg.coproc_en,
         coproc_op_in => id_ex_reg.coproc_op,
         coproc_en => ex_mem_out.coproc_en,
@@ -536,8 +591,8 @@ begin
 
     execute_clock: process (rst, clk, ex_mem_out) begin
         if rst = '1' then
-            ex_mem_reg.valid <= '0';
-        elsif rising_edge(clk) then
+            ex_mem_reg <= EX_MEM_RESET;
+        elsif rising_edge(clk) and clk_en = '1' then
             ex_mem_reg <= ex_mem_out;
         end if;
     end process;
@@ -551,7 +606,7 @@ begin
         data_mem_addr => data_mem_addr,
         data_mem_data => data_mem_data,
         data_mem_valid => data_mem_valid,
-        data_mem_write_en => data_mem_write_en,
+        data_mem_write_en => core_data_mem_write_en,
         data_mem_write_data => data_mem_write_data,
         data_mem_write_width => data_mem_write_width,
         memory_addr => ex_mem_reg.register_write_value,
@@ -569,8 +624,8 @@ begin
 
     memory_clock: process (rst, clk, mem_wb_out) begin
         if rst = '1' then
-            mem_wb_reg.valid <= '0';
-        elsif rising_edge(clk) then
+            mem_wb_reg <= MEM_WB_RESET;
+        elsif rising_edge(clk) and clk_en = '1' then
             mem_wb_reg <= mem_wb_out;
         end if;
     end process;
@@ -587,10 +642,23 @@ begin
         write_data => register_file_reg_write_data 
     );
 
+    -- Pausing the CPU must not leave a store asserted on the shared memory.
+    data_mem_write_en <= core_data_mem_write_en and clk_en;
+
+    -- The EX/MEM validity bit makes dispatch a one-cycle pulse during normal
+    -- execution.  busy prevents a second request from being silently accepted.
+    coproc_dispatch <= ex_mem_reg.coproc_en and ex_mem_reg.valid and
+                       clk_en and not coproc_busy;
+
+    assert not (ex_mem_reg.coproc_en = '1' and ex_mem_reg.valid = '1' and
+                clk_en = '1' and coproc_busy = '1')
+        report "CPU dispatched a coprocessor instruction while the coprocessor was busy"
+        severity failure;
+
     coprocessor_inst: coprocessor port map (
         clk => clk,
         rst => rst,
-        en => ex_mem_reg.coproc_en and ex_mem_reg.valid,
+        en => coproc_dispatch,
         op => ex_mem_reg.coproc_op,
         src_a => ex_mem_reg.coproc_src_a,
         src_b => ex_mem_reg.memory_write_data,
@@ -598,6 +666,7 @@ begin
         mem_addr => coproc_mem_addr,
         mem_read_data => coproc_mem_read_data,
         mem_write_en => coproc_mem_write_en,
-        mem_write_data => coproc_mem_write_data
+        mem_write_data => coproc_mem_write_data,
+        busy => coproc_busy
     );
 end architecture;

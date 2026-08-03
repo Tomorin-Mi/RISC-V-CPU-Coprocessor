@@ -55,7 +55,6 @@ entity decode is
         branch_vector_abs : out branch_vector_t;
         is_lui : out std_logic;
 
-        -- coprocessor ports
         coproc_en : out std_logic;
         coproc_op : out funct3_t
     );
@@ -162,21 +161,21 @@ begin
 
     
     -- Now the big Opcode switch that determines operations.
-    process (
-        rst,
-        instr,
-        register_file_reg_b_data,
-        alu_op,
-        valid_in,
-        bc_effective_operand_1,
-        bc_effective_operand_2
-    )
+    process (all)
         variable u_type_immediate : immu_t;
     begin
+        -- Safe defaults make this a purely combinational decoder for invalid or
+        -- unsupported inputs; each implemented opcode overrides what it needs.
+        opcode_type <= R;
+        operand_2 <= register_file_reg_b_data;
         register_write_en <= '0';
-
-        -- coprocessor addition
+        register_write_src <= ALU;
+        branch_cond <= false;
+        branch_vector <= (others => '0');
+        memory_write_data <= (others => '0');
+        memory_write_data_addr <= 0;
         coproc_en <= '0';
+        coproc_op <= OP_VADD;
 
         case get_opcode(instr) is
             when OP_REG =>
@@ -310,9 +309,11 @@ begin
                 memory_write_data <= (others => '0');
                 memory_write_data_addr <= 0;
                 opcode_type <= U;
-
-            -- coprocessor opcode definition
             when OP_COPROC =>
+                -- Reuse the S-type/store data path:
+                --   src_a = x[rs1]
+                --   src_b = x[rs2] (or the VSCALE scalar)
+                --   dest  = x[rs1] + sext(imm_S)
                 branch_cond <= false;
                 register_write_en <= '0';
                 register_write_src <= ALU;
@@ -323,12 +324,15 @@ begin
                 memory_write_data_addr <= to_integer(unsigned(get_rs2(instr)));
                 opcode_type <= S;
 
+                assert rst = '1' or valid_in = '0' or
+                       get_funct3(instr) = OP_VADD or
+                       get_funct3(instr) = OP_VSCALE or
+                       get_funct3(instr) = OP_VCLIP
+                    report "Encountered illegal coprocessor funct3 " &
+                           to_string(get_funct3(instr))
+                    severity failure;
             when others =>
                 -- TODO
-                branch_cond <= false;
-                memory_write_data <= (others => '0');
-                memory_write_data_addr <= 0;
-                opcode_type <= R;
                 assert rst = '1' or valid_in = '0'
                     report "Encountered unimplemented opcode " & to_string(get_opcode(instr))
                     severity failure;
