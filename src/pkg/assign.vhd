@@ -37,4 +37,10 @@ package assignment is
     constant OP_VADD : funct3_t := "000";
     constant OP_VSCALE : funct3_t := "001";
     constant OP_VCLIP : funct3_t := "010";
+
+    --Constants for coprocesser
+    constant VCLIP_MAX : std_logic_vector(7 downto 0) := X"40";
+    constant COPROC_STATUS_ADDR: std_logic_vector(REGISTER_WIDTH - 1 downto 0) := X"C0000FFF";
+
+
 end package;
