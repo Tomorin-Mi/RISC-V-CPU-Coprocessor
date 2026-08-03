@@ -78,22 +78,23 @@ begin
         elsif rising_edge(clk) then
             if (?? write_en) and (?? io_valid) then
                 target_base_addr := unsigned(addr) - unsigned(IO_BASE);
-                for i in 0 to op_width - 1 loop
-                    assert false report "Attempting write to address " & to_string(target_base_addr + i) & " in IO controller" severity warning;
+                for i in 0 to 3 loop
+                    if i < op_width then
+                        assert false report "Attempting write to address " & to_string(target_base_addr + i) & " in IO controller" severity warning;
 
-                    case (to_integer(target_base_addr) + i) is
-                        when 1 =>
-                            sevenseg_reg(7 downto 0) <= write_data(7 + 8*i downto 8*i);
-                        when 2 =>
-                            sevenseg_reg(15 downto 8) <= write_data(7 + 8*i downto 8*i);
-                        when 3 =>
-                            led_reg(7 downto 0) <= write_data(7 + 8*i downto 8*i);
-                        when 4 =>
-                            led_reg(15 downto 8) <= write_data(7 + 8*i downto 8*i);
-                        when others =>
-                            assert false report "Attempted to write to an MMIO register that was either invalid or read-only." severity warning;
-                    end case;
-
+                        case (to_integer(target_base_addr) + i) is
+                            when 1 =>
+                                sevenseg_reg(7 downto 0) <= write_data(7 + 8*i downto 8*i);
+                            when 2 =>
+                                sevenseg_reg(15 downto 8) <= write_data(7 + 8*i downto 8*i);
+                            when 3 =>
+                                led_reg(7 downto 0) <= write_data(7 + 8*i downto 8*i);
+                            when 4 =>
+                                led_reg(15 downto 8) <= write_data(7 + 8*i downto 8*i);
+                            when others =>
+                                assert false report "Attempted to write to an MMIO register that was either invalid or read-only." severity warning;
+                        end case;
+                    end if;
                 end loop;
             end if;
         end if;

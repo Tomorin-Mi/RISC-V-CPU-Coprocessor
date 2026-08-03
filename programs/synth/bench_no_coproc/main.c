@@ -175,13 +175,17 @@ int main(void) {
 
     // STEP 1: Copy the raw dataset from IMEM to DMEM and replace
     // every negative mark, which represents an empty field, with zero.
+
+    // Write a canary to the 7-segment display first though so we can see what's going on.
+    *(volatile uint16_t *)IO_SEGOUT_LO_ADDR = 0x0001;
+
     for (int i = 0; i < NUM_STUDENT_RECORDS; i++) {
         processed_students[i].ID = students[i].ID;
 
         for (int j = 0; j < MARK_LEN; j++) {
             int8_t mark = students[i].records[j];
 
-            if (mark < 0) { // Enpty
+            if (mark < 0) { // Empty
                 processed_students[i].records[j] = 0;
             } else {
                 processed_students[i].records[j] = (uint8_t)mark;
@@ -191,6 +195,8 @@ int main(void) {
         // The total is calculated during STEP 2.
         processed_students[i].total = 0;
     }
+
+    *(volatile uint16_t *)IO_SEGOUT_LO_ADDR = 0x0002;
 
     // STEP 2: Sum the five marks for each record and cap the total at 100.
     for (int i = 0; i < NUM_STUDENT_RECORDS; i++) {
@@ -206,6 +212,8 @@ int main(void) {
 
         processed_students[i].total = (uint8_t)total;
     }
+
+    *(volatile uint16_t *)IO_SEGOUT_LO_ADDR = 0x0003;
 
     // STEP 3: Remove duplicate IDs.
     //
