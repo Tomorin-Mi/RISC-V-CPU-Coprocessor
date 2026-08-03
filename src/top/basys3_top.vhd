@@ -75,6 +75,15 @@ architecture structural of basys3_top is
     signal memory_write_en : std_logic;
     signal memory_write_width : natural range 1 to 4;
 
+    signal rom_data_addr : std_logic_vector(REGISTER_WIDTH - 1 downto 0);
+    signal rom_data_read_data : std_logic_vector(REGISTER_WIDTH - 1 downto 0);
+    signal rom_data_valid : std_logic;
+
+    signal coproc_mem_addr : std_logic_vector(REGISTER_WIDTH - 1 downto 0);
+    signal coproc_mem_read_data : std_logic_vector(7 downto 0);
+    signal coproc_mem_write_en : std_logic;
+    signal coproc_mem_write_data : std_logic_vector(7 downto 0);
+
     -- I/O side of the interconnect.
     signal io_addr : std_logic_vector(REGISTER_WIDTH - 1 downto 0);
     signal io_write_data : std_logic_vector(REGISTER_WIDTH - 1 downto 0);
@@ -120,14 +129,49 @@ begin
             running_out => core_running
         );
 
-    memory_io_interconnect_inst: entity work.memory_io_interconnect
+    core_inst: entity work.core
         port map (
+            clk => clk,
+            rst => reset_button,
+            clk_en => core_enable,
+            instr_mem_addr => core_imem_addr,
+            instr_mem_data => core_imem_data,
+            instr_mem_valid => core_imem_valid,
+            data_mem_addr => core_dmem_addr,
+            data_mem_data => core_dmem_read_data,
+            data_mem_valid => core_dmem_valid,
+            data_mem_write_en => core_dmem_write_en,
+            data_mem_write_data => core_dmem_write_data,
+            data_mem_write_width => core_dmem_write_width,
+            coproc_mem_addr => coproc_mem_addr,
+            coproc_mem_read_data => coproc_mem_read_data,
+            coproc_mem_write_en => coproc_mem_write_en,
+            coproc_mem_write_data => coproc_mem_write_data
+        );
+
+    program_rom_inst: entity work.program_rom
+        port map (
+            instr_addr => core_imem_addr,
+            instr_data => core_imem_data,
+            instr_valid => core_imem_valid,
+            data_addr => rom_data_addr,
+            data_read_data => rom_data_read_data,
+            data_valid => rom_data_valid
+        );
+
+    system_memory_interconnect_inst: entity work.system_memory_interconnect
+        port map (
+            clk => clk,
             core_addr => core_dmem_addr,
             core_write_data  => core_dmem_write_data,
             core_write_en => core_dmem_write_en,
             core_write_width => core_dmem_write_width,
             core_read_data => core_dmem_read_data,
             core_valid => core_dmem_valid,
+
+            rom_addr => rom_data_addr,
+            rom_read_data => rom_data_read_data,
+            rom_valid => rom_data_valid,
 
             dmem_addr => memory_addr,
             dmem_read_data => memory_read_data,
@@ -141,6 +185,21 @@ begin
             io_write_en => io_write_en,
             io_read_data => io_read_data,
             io_hit => io_hit
+        );
+
+    shared_dmem_inst: entity work.shared_dmem
+        port map (
+            clk => clk,
+            cpu_addr => memory_addr,
+            cpu_read_data => memory_read_data,
+            cpu_valid => memory_valid,
+            cpu_write_en => memory_write_en,
+            cpu_write_data => memory_write_data,
+            cpu_write_width => memory_write_width,
+            coproc_addr => coproc_mem_addr,
+            coproc_read_data => coproc_mem_read_data,
+            coproc_write_en => coproc_mem_write_en,
+            coproc_write_data => coproc_mem_write_data
         );
 
     io_subsystem_inst: entity work.io_subsystem
@@ -161,15 +220,5 @@ begin
             segment => segment,
             display_overflow => display_overflow
         );
-
-    -- TODO(integration): Instantiate the processor core here.
-    --
-    -- The core currently has no clock-enable input. Do not gate the
-    -- physical clock with core_enable; the core should instead use it
-    -- as a synchronous clock-enable for its state-holding components.
-
-    -- TODO(integration): Instantiate instruction memory here.
-
-    -- TODO(integration): Instantiate data memory here.
 
 end architecture;
