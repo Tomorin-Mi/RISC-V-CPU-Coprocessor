@@ -76,6 +76,11 @@ architecture tb of c_program_tb is
     signal data_mem_array_reset  : dmem_array_t;
 
     signal reg_file_spy : regfile_arr_t;
+    signal coproc_dispatch_spy : std_logic;
+    signal coproc_write_en_spy : std_logic;
+    signal cycles_since_reset : natural := 0;
+    signal coproc_dispatch_count : natural := 0;
+    signal coproc_write_count : natural := 0;
 begin
     clock_proc: process begin
         loop
@@ -84,16 +89,28 @@ begin
         end loop;
     end process;
 
+    counters: process (clk, rst) begin
+        if rst = '1' then
+            cycles_since_reset <= 0;
+            coproc_dispatch_count <= 0;
+            coproc_write_count <= 0;
+        elsif rising_edge(clk) then
+            cycles_since_reset <= cycles_since_reset + 1;
+            if coproc_dispatch_spy = '1' then
+                coproc_dispatch_count <= coproc_dispatch_count + 1;
+            end if;
+            if coproc_write_en_spy = '1' then
+                coproc_write_count <= coproc_write_count + 1;
+            end if;
+        end if;
+    end process;
+
     imem_proc: process (imem_addr, instr_mem_array, rst)
         variable valid : std_logic := '0';
         variable base_idx : integer;
     begin
         valid := '1' when unsigned(imem_addr(REGISTER_WIDTH - 2 downto 0)) <= INSTR_MEMORY_SIZE - 4 else '0';
         imem_valid <= valid;
-
-        if imem_addr(31) /= '1' then
-            assert (?? rst) report "imem addr out of range: " & to_string(imem_addr) severity error;
-        end if;
 
         if ?? valid then
             base_idx := to_integer(unsigned(imem_addr(REGISTER_WIDTH - 2 downto 0)));
@@ -104,6 +121,17 @@ begin
             imem_data(7 downto 0)   <= instr_mem_array(base_idx + 3);
         else
             imem_data <= (others => '0');
+        end if;
+    end process;
+
+    -- Check the settled address at the sampling edge. A combinational check
+    -- here used to flag harmless delta-cycle glitches while the IMEM arbiter
+    -- changed owners between pipeline stages.
+    imem_range_check: process (clk) begin
+        if rising_edge(clk) then
+            assert rst = '1' or imem_addr(31) = '1'
+                report "imem addr out of range: " & to_string(imem_addr)
+                severity error;
         end if;
     end process;
 
@@ -169,8 +197,58 @@ begin
 
     -- We will continue to use this for introspection. Later tests should not do this.
     reg_file_spy <= << signal .c_program_tb.uut.register_file_inst.regfile_arr : regfile_arr_t >>;
+    coproc_dispatch_spy <= << signal .c_program_tb.uut.coproc_dispatch : std_logic >>;
+    coproc_write_en_spy <= << signal .c_program_tb.uut.coproc_mem_write_en : std_logic >>;
 
-    test_main: process begin
+    test_main: process
+        procedure load_sensorbench(
+            constant program : c_test_arr_t;
+            constant switch_value : natural
+        ) is
+        begin
+            for i in 0 to program'length - 1 loop
+                instr_mem_array(i) <= program(i);
+            end loop;
+            instr_mem_array(program'length to instr_mem_array'length - 1) <=
+                (others => (others => '0'));
+            data_mem_array_reset <= (others => (others => '0'));
+            sw <= std_logic_vector(to_unsigned(switch_value, sw'length));
+            wait for 1 ps;
+            rst <= '1';
+            wait for CLOCK_PERIOD * 3;
+            wait until falling_edge(clk);
+            rst <= '0';
+            wait until
+                << signal .c_program_tb.uut.io_controller_inst.write_en : std_logic >> = '1' and
+                << signal .c_program_tb.uut.io_controller_inst.addr : std_logic_vector (REGISTER_WIDTH - 1 downto 0) >> = IO_SEGOUT_HI
+                for CLOCK_PERIOD * 200000;
+            wait for CLOCK_PERIOD * 8;
+            wait until falling_edge(clk);
+        end procedure;
+
+        procedure check_sensorbench(
+            constant expected_alarm_count : natural;
+            constant expected_sum : natural;
+            constant expected_hash : std_logic_vector(31 downto 0);
+            constant expected_sensitivity : natural
+        ) is
+        begin
+            check_equal(unsigned(display_register(7 downto 0)), expected_alarm_count,
+                "Incorrect SensorBench display low byte");
+            check_equal(unsigned(display_register(15 downto 8)), 0,
+                "Incorrect SensorBench display high byte");
+            check_equal(unsigned(reg_file_spy(18)), expected_alarm_count,
+                "Incorrect SensorBench alarm count in x18");
+            check_equal(unsigned(reg_file_spy(19)), expected_sum,
+                "Incorrect SensorBench risk sum in x19");
+            check_equal(unsigned(reg_file_spy(20)), unsigned(expected_hash),
+                "Incorrect SensorBench hash in x20");
+            check_equal(unsigned(reg_file_spy(21)), 1,
+                "SensorBench did not report PASS in x21");
+            check_equal(unsigned(reg_file_spy(22)), expected_sensitivity,
+                "Incorrect SensorBench sensitivity in x22");
+        end procedure;
+    begin
         test_runner_setup(runner, runner_cfg);
 
         while test_suite loop
@@ -378,6 +456,46 @@ begin
                 -- The following record should immediately be ID 0x93.
                 check_equal(unsigned(data_mem_array(16#02A7#)), 16#93#,
                             "Duplicate record was not removed");
+            end if;
+
+            if run("Sensor benchmark CPU-only works with synchronous DMEM") then
+                load_sensorbench(SENSORBENCH_CPU_TEST_IMEM_INIT, 0);
+                report "SensorBench CPU-only completion cycles: " &
+                    to_string(cycles_since_reset);
+                check_equal(coproc_dispatch_count, 0,
+                    "CPU-only SensorBench unexpectedly dispatched the coprocessor");
+                check_sensorbench(5, 1754, X"E783FFE0", 1);
+            end if;
+
+            if run("Sensor benchmark CPU and coprocessor works with synchronous DMEM") then
+                load_sensorbench(SENSORBENCH_COPROC_TEST_IMEM_INIT, 0);
+                report "SensorBench CPU+coprocessor x1 completion cycles: " &
+                    to_string(cycles_since_reset);
+                check_equal(coproc_dispatch_count, 3,
+                    "SensorBench did not dispatch exactly three custom instructions");
+                check_equal(coproc_write_count, 198,
+                    "Unexpected number of coprocessor DMEM writes");
+                check_equal(unsigned(data_mem_array(16#0FFF#)), 1,
+                    "Coprocessor completion status was not set");
+                check_sensorbench(5, 1754, X"E783FFE0", 1);
+
+                load_sensorbench(SENSORBENCH_COPROC_TEST_IMEM_INIT, 1);
+                report "SensorBench CPU+coprocessor x2 completion cycles: " &
+                    to_string(cycles_since_reset);
+                check_equal(coproc_dispatch_count, 3,
+                    "SensorBench x2 dispatch count mismatch");
+                check_equal(coproc_write_count, 198,
+                    "SensorBench x2 write count mismatch");
+                check_sensorbench(39, 3090, X"45B8D218", 2);
+
+                load_sensorbench(SENSORBENCH_COPROC_TEST_IMEM_INIT, 2);
+                report "SensorBench CPU+coprocessor x3 completion cycles: " &
+                    to_string(cycles_since_reset);
+                check_equal(coproc_dispatch_count, 3,
+                    "SensorBench x3 dispatch count mismatch");
+                check_equal(coproc_write_count, 198,
+                    "SensorBench x3 write count mismatch");
+                check_sensorbench(52, 3601, X"09ACC007", 3);
             end if;
         end loop;
 

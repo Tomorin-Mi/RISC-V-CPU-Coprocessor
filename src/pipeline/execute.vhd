@@ -40,7 +40,12 @@ entity execute is
         memory_op_width : out memory_op_width_t;
         memory_read_unsigned : out std_logic;
         memory_write_data : out std_logic_vector (REGISTER_WIDTH - 1 downto 0);
-        is_lui : in std_logic
+        is_lui : in std_logic;
+        coproc_en_in : in std_logic;
+        coproc_op_in : in funct3_t;
+        coproc_en : out std_logic;
+        coproc_op : out funct3_t;
+        coproc_src_a : out std_logic_vector(REGISTER_WIDTH - 1 downto 0)
     );
 end execute;
 
@@ -55,6 +60,9 @@ begin
     memory_op_width <= memory_op_width_in;
     memory_read_unsigned <= memory_read_unsigned_in;
     memory_write_data <= memory_write_data_in;
+    coproc_en <= coproc_en_in;
+    coproc_op <= coproc_op_in;
+    coproc_src_a <= operand_1;
 
     -- We drive the ALU irrespective of what the instruction is. System instructions
     -- or instructions that write special values, e.g., branch and jump instructions,

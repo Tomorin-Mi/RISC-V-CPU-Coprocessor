@@ -1,4 +1,4 @@
-SUBDIRS := bench_no_coproc
+SUBDIRS := bench_no_coproc sensor_benchmark
 
 .PHONY: all $(SUBDIRS) clean
 

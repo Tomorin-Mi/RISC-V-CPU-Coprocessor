@@ -98,6 +98,8 @@ package implementation is
         memory_read_unsigned : std_logic;
         memory_write_data : std_logic_vector (REGISTER_WIDTH - 1 downto 0);
         is_lui : std_logic;
+        coproc_en : std_logic;
+        coproc_op : funct3_t;
     end record;
 
     type ex_mem_reg_t is record
@@ -110,6 +112,9 @@ package implementation is
         memory_op_width : memory_op_width_t;
         memory_read_unsigned : std_logic;
         memory_write_data : std_logic_vector (REGISTER_WIDTH - 1 downto 0);
+        coproc_en : std_logic;
+        coproc_op : funct3_t;
+        coproc_src_a : std_logic_vector (REGISTER_WIDTH - 1 downto 0);
     end record;
 
     type mem_wb_reg_t is record

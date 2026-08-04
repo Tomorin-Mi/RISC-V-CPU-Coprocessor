@@ -10,6 +10,7 @@ use ieee.numeric_std.all;
 use work.riscv.all;
 use work.implementation.all;
 use work.functions.all;
+use work.assignment.all;
 
 entity decode is
     port (
@@ -53,7 +54,9 @@ entity decode is
         take_branch : out boolean;
         branch_vector : out std_logic_vector (REGISTER_WIDTH - 1 downto 0);
         branch_vector_abs : out branch_vector_t;
-        is_lui : out std_logic
+        is_lui : out std_logic;
+        coproc_en : out std_logic;
+        coproc_op : out funct3_t
     );
 end decode;
 
@@ -142,6 +145,8 @@ begin
         variable u_type_immediate : immu_t;
     begin
         register_write_en <= '0';
+        coproc_en <= '0';
+        coproc_op <= OP_VADD;
 
         case get_opcode(instr) is
             when OP_REG =>
@@ -289,6 +294,29 @@ begin
                 memory_write_data_addr <= 0;
                 opcode_type <= U;
                 branch_vector <= (others => '0');
+            when OP_COPROC =>
+                -- Custom S-type encoding:
+                --   src_a = x[rs1]
+                --   src_b = x[rs2] (or the VSCALE scalar)
+                --   dest  = x[rs1] + sext(imm_S)
+                branch_cond <= false;
+                branch_vector <= (others => '0');
+                register_write_en <= '0';
+                register_write_src <= ALU;
+                coproc_en <= '1';
+                coproc_op <= get_funct3(instr);
+                operand_2 <= sign_extend(get_imms(instr), REGISTER_WIDTH);
+                memory_write_data <= register_file_reg_b_data;
+                memory_write_data_addr <= to_integer(unsigned(get_rs2(instr)));
+                opcode_type <= S;
+
+                assert rst = '1' or valid_in = '0' or
+                       get_funct3(instr) = OP_VADD or
+                       get_funct3(instr) = OP_VSCALE or
+                       get_funct3(instr) = OP_VCLIP
+                    report "Encountered illegal coprocessor funct3 " &
+                           to_string(get_funct3(instr))
+                    severity failure;
             when others =>
                 -- TODO
                 branch_cond <= false;

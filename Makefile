@@ -2,6 +2,10 @@
 PYTHON := $(shell command -v python3 2> /dev/null || command -v python 2> /dev/null)
 PIP := $(shell command -v pip3 2> /dev/null || command -v pip 2> /dev/null)
 CORECOUNT := $(shell nproc 2>/dev/null || getconf _NPROCESSORS_ONLN)
+# GHDL C-program tests each allocate a large simulated DMEM and emit a GHW
+# waveform. Running one worker per reported container CPU can exhaust Docker's
+# memory and kill a random simulation with an empty output file.
+TEST_JOBS ?= 4
 DESIGN_SRCS := $(shell find src -type f -name *.vhd)
 CONSTR_SRCS := $(shell find constr -type f -name *.xdc)
 PROJECT_DIR := ./vivado
@@ -59,7 +63,7 @@ validate_vivado_presence:
 
 test: validate_test_environment
 	@echo "Running unit tests..."
-	@$(PYTHON) ./run.py --gtkwave-fmt=ghw -p $(CORECOUNT)
+	@$(PYTHON) ./run.py --gtkwave-fmt=ghw -p $(TEST_JOBS)
 
 verify:
 	@echo "This functionality is not yet implemented."

@@ -7,6 +7,7 @@ use ieee.numeric_std.all;
 
 use work.riscv.all;
 use work.implementation.all;
+use work.assignment.all;
 
 entity core is
     port (
@@ -118,6 +119,24 @@ architecture behavioural of core is
     -- for an L1 cache for dmem, but alas the puny Artix 7 pays dividends for its
     -- puniness yet again.
     signal dmem_stall_latch : std_logic;
+
+    -- The CPU and coprocessor share Matt's single-port synchronous DMEM. The
+    -- coprocessor owns the external bus while busy; the CPU pipeline only
+    -- freezes when its memory stage actually needs that same region.
+    signal cpu_data_mem_addr : std_logic_vector (REGISTER_WIDTH - 1 downto 0);
+    signal cpu_data_mem_write_en : std_logic;
+    signal cpu_data_mem_write_data : std_logic_vector (REGISTER_WIDTH - 1 downto 0);
+    signal cpu_data_mem_write_width : natural range 1 to 4;
+    signal coproc_mem_addr : std_logic_vector (REGISTER_WIDTH - 1 downto 0);
+    signal coproc_mem_read_data : std_logic_vector (7 downto 0);
+    signal coproc_mem_write_en : std_logic;
+    signal coproc_mem_write_data : std_logic_vector (7 downto 0);
+    signal coproc_busy : std_logic;
+    signal coproc_dispatch : std_logic;
+    signal cpu_dmem_read_request : std_logic;
+    signal cpu_dmem_request : std_logic;
+    signal coproc_cpu_block : std_logic;
+    signal pipeline_memory_stall : std_logic;
 
     component register_file is
         port (
@@ -293,7 +312,9 @@ architecture behavioural of core is
             take_branch : out boolean;
             branch_vector : out std_logic_vector (REGISTER_WIDTH - 1 downto 0);
             branch_vector_abs : out branch_vector_t;
-            is_lui : out std_logic
+            is_lui : out std_logic;
+            coproc_en : out std_logic;
+            coproc_op : out funct3_t
         );
     end component;
 
@@ -323,7 +344,12 @@ architecture behavioural of core is
             memory_op_width : out memory_op_width_t;
             memory_read_unsigned : out std_logic;
             memory_write_data : out std_logic_vector (REGISTER_WIDTH - 1 downto 0);
-            is_lui : in std_logic
+            is_lui : in std_logic;
+            coproc_en_in : in std_logic;
+            coproc_op_in : in funct3_t;
+            coproc_en : out std_logic;
+            coproc_op : out funct3_t;
+            coproc_src_a : out std_logic_vector(REGISTER_WIDTH - 1 downto 0)
         );
     end component;
 
@@ -370,12 +396,29 @@ architecture behavioural of core is
             write_data : out std_logic_vector (REGISTER_WIDTH - 1 downto 0)
         );
     end component;
+
+    component coprocessor is
+        port (
+            clk : in std_logic;
+            rst : in std_logic;
+            en : in std_logic;
+            op : in funct3_t;
+            src_a : in std_logic_vector (REGISTER_WIDTH - 1 downto 0);
+            src_b : in std_logic_vector (REGISTER_WIDTH - 1 downto 0);
+            dest : in std_logic_vector (REGISTER_WIDTH - 1 downto 0);
+            mem_addr : out std_logic_vector (REGISTER_WIDTH - 1 downto 0);
+            mem_read_data : in std_logic_vector (7 downto 0);
+            mem_write_en : out std_logic;
+            mem_write_data : out std_logic_vector (7 downto 0);
+            busy : out std_logic
+        );
+    end component;
 begin
     pc_proc: process (clk, rst) begin
         if rst = '1' then
             pc <= RESET_VECTOR;
         elsif rising_edge(clk) and pc_en = '1' then
-            if not ((?? branch_stall) or ((?? memory_read_active) and (?? memory_imem_active)) or (?? dmem_stall_latch)) then
+            if not ((?? branch_stall) or ((?? memory_read_active) and (?? memory_imem_active)) or (?? pipeline_memory_stall)) then
                 if take_branch then
                     -- While this should be a case statement to explicitly fail a simulation
                     -- if it maps to anything outside this type, this may cause a synthesizer
@@ -493,12 +536,12 @@ begin
         core_read_data => memory_stage_data,
         core_valid => memory_stage_valid,
 
-        dmem_addr => data_mem_addr,
+        dmem_addr => cpu_data_mem_addr,
         dmem_read_data => data_mem_data,
         dmem_valid => data_mem_valid,
-        dmem_write_data => data_mem_write_data,
-        dmem_write_en => data_mem_write_en,
-        dmem_write_width => data_mem_write_width,
+        dmem_write_data => cpu_data_mem_write_data,
+        dmem_write_en => cpu_data_mem_write_en,
+        dmem_write_width => cpu_data_mem_write_width,
 
         imem_addr => memory_imem_addr,
         imem_data => instr_mem_data,
@@ -536,11 +579,43 @@ begin
         reader_2_active => open
     );
 
+    cpu_dmem_read_request <= '1' when
+        memory_read_active = '1' and
+        unsigned(MEMORY_START) <= unsigned(memory_stage_addr) and
+        unsigned(memory_stage_addr) < unsigned(MEMORY_START) + MEMORY_SIZE
+        else '0';
+    cpu_dmem_request <= cpu_dmem_read_request or cpu_data_mem_write_en;
+    coproc_cpu_block <= coproc_busy and cpu_dmem_request;
+    pipeline_memory_stall <= dmem_stall_latch or coproc_cpu_block;
+
+    -- Complete single-port DMEM arbitration: address, write data, enable, and
+    -- width all switch together. Byte reads arrive in the most-significant
+    -- lane, matching the existing memory stage and board_data_memory.
+    dmem_owner_mux: process (all) begin
+        if coproc_busy = '1' then
+            data_mem_addr <= coproc_mem_addr;
+            data_mem_write_en <= coproc_mem_write_en;
+            data_mem_write_data <= X"000000" & coproc_mem_write_data;
+            data_mem_write_width <= 1;
+        else
+            data_mem_addr <= cpu_data_mem_addr;
+            data_mem_write_en <= cpu_data_mem_write_en;
+            data_mem_write_data <= cpu_data_mem_write_data;
+            data_mem_write_width <= cpu_data_mem_write_width;
+        end if;
+    end process;
+    coproc_mem_read_data <= data_mem_data(31 downto 24);
+
     dmem_stall_proc: process (clk, rst) begin
         if (?? rst) then
             dmem_stall_latch <= '0';
         elsif rising_edge(clk) then
-            if (?? dmem_stall_latch) then
+            if (?? coproc_busy) and (?? cpu_dmem_read_request) then
+                -- Preserve the BRAM wait cycle for a CPU load queued behind
+                -- the coprocessor. Once ownership returns, one full clock is
+                -- still required before the registered read data is usable.
+                dmem_stall_latch <= '1';
+            elsif (?? dmem_stall_latch) then
                 dmem_stall_latch <= '0';
             elsif
                 (?? ex_mem_out.valid) and
@@ -570,10 +645,10 @@ begin
         end if;
     end process;
 
-    fetch_clock: process (rst, clk, if_id_out, dmem_stall_latch, branch_stall) begin
+    fetch_clock: process (rst, clk, if_id_out, pipeline_memory_stall, branch_stall) begin
         if rst = '1' then
             if_id_reg.valid <= '0';
-        elsif rising_edge(clk) and not (?? branch_stall) and not (?? dmem_stall_latch) then
+        elsif rising_edge(clk) and not (?? branch_stall) and not (?? pipeline_memory_stall) then
             if_id_reg <= if_id_out;
         end if;
     end process;
@@ -610,7 +685,9 @@ begin
         branch_vector => branch_vector_candidate,
         -- TODO rename - this one's unclear.
         branch_vector_abs => branch_vector_type,
-        is_lui => id_ex_out.is_lui
+        is_lui => id_ex_out.is_lui,
+        coproc_en => id_ex_out.coproc_en,
+        coproc_op => id_ex_out.coproc_op
     );
 
     branch_vector(REGISTER_WIDTH - 1 downto 1) <= branch_vector_candidate(REGISTER_WIDTH - 1 downto 1);
@@ -625,10 +702,10 @@ begin
         end if;
     end process;
 
-    decode_clock: process (rst, clk, id_ex_out, dmem_stall_latch) begin
+    decode_clock: process (rst, clk, id_ex_out, pipeline_memory_stall) begin
         if rst = '1' then
             id_ex_reg.valid <= '0';
-        elsif rising_edge(clk) and not (?? dmem_stall_latch) then
+        elsif rising_edge(clk) and not (?? pipeline_memory_stall) then
             id_ex_reg <= id_ex_out;
         end if;
     end process;
@@ -658,13 +735,18 @@ begin
         memory_op_width => ex_mem_out.memory_op_width,
         memory_read_unsigned => ex_mem_out.memory_read_unsigned,
         memory_write_data => ex_mem_out.memory_write_data,
-        is_lui => id_ex_reg.is_lui
+        is_lui => id_ex_reg.is_lui,
+        coproc_en_in => id_ex_reg.coproc_en,
+        coproc_op_in => id_ex_reg.coproc_op,
+        coproc_en => ex_mem_out.coproc_en,
+        coproc_op => ex_mem_out.coproc_op,
+        coproc_src_a => ex_mem_out.coproc_src_a
     );
 
-    execute_clock: process (rst, clk, ex_mem_out, dmem_stall_latch) begin
+    execute_clock: process (rst, clk, ex_mem_out, pipeline_memory_stall) begin
         if rst = '1' then
             ex_mem_reg.valid <= '0';
-        elsif rising_edge(clk) and not (?? dmem_stall_latch) then
+        elsif rising_edge(clk) and not (?? pipeline_memory_stall) then
             ex_mem_reg <= ex_mem_out;
         end if;
     end process;
@@ -698,22 +780,22 @@ begin
         valid => memory_validity_candidate
     );
 
-    memory_validity_mux: process (dmem_stall_latch, memory_validity_candidate) begin
-        if (?? dmem_stall_latch) then
+    memory_validity_mux: process (pipeline_memory_stall, memory_validity_candidate) begin
+        if (?? pipeline_memory_stall) then
             mem_wb_out.valid <= '0';
         else
             mem_wb_out.valid <= memory_validity_candidate;
         end if;
     end process;
 
-    memory_clock: process (rst, clk, mem_wb_out, dmem_stall_latch) begin
+    memory_clock: process (rst, clk, mem_wb_out, pipeline_memory_stall) begin
         if rst = '1' then
             mem_wb_reg.valid <= '0';
         -- TODO there's an annoying race here where if a write to a register clears
         -- writeback while an ALU instruction using that register is waiting in EX,
         -- the stale value read by decode gets used as the forwarding unit will shut
         -- off. Gating this on the stall latch is a bodge, but a functional one.
-        elsif rising_edge(clk) and not (?? dmem_stall_latch) then
+        elsif rising_edge(clk) and not (?? pipeline_memory_stall) then
             mem_wb_reg <= mem_wb_out;
         end if;
     end process;
@@ -728,5 +810,27 @@ begin
         write_en => register_file_reg_write_en,
         write_addr => register_file_reg_write_addr,
         write_data => register_file_reg_write_data 
+    );
+
+    coproc_dispatch <= ex_mem_reg.coproc_en and ex_mem_reg.valid and not coproc_busy;
+
+    assert not (ex_mem_reg.coproc_en = '1' and ex_mem_reg.valid = '1' and
+                coproc_busy = '1')
+        report "CPU dispatched a coprocessor instruction while the coprocessor was busy"
+        severity failure;
+
+    coprocessor_inst: coprocessor port map (
+        clk => clk,
+        rst => rst,
+        en => coproc_dispatch,
+        op => ex_mem_reg.coproc_op,
+        src_a => ex_mem_reg.coproc_src_a,
+        src_b => ex_mem_reg.memory_write_data,
+        dest => ex_mem_reg.register_write_value,
+        mem_addr => coproc_mem_addr,
+        mem_read_data => coproc_mem_read_data,
+        mem_write_en => coproc_mem_write_en,
+        mem_write_data => coproc_mem_write_data,
+        busy => coproc_busy
     );
 end architecture;

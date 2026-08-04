@@ -18,6 +18,14 @@ SIM_TEST_MAPPINGS = [
         "program_imem_path": "programs/synth/bench_no_coproc/boot.bin"
     },
     {
+        "test_token": "SENSORBENCH_CPU_TEST",
+        "program_imem_path": "programs/synth/sensor_benchmark/sensor_benchmark_cpu.bin"
+    },
+    {
+        "test_token": "SENSORBENCH_COPROC_TEST",
+        "program_imem_path": "programs/synth/sensor_benchmark/sensor_benchmark_coproc.bin"
+    },
+    {
         "test_token": "IMEM_READ_TEST",
         "program_imem_path": "programs/sim/mem_array_c/boot.bin"
     },
@@ -29,7 +37,7 @@ SIM_TEST_MAPPINGS = [
 
 SYNTH_MAPPING = {
     "token": "SYNTH_IMEM_INIT",
-    "program_imem_path": "programs/synth/bench_no_coproc/boot.bin"
+    "program_imem_path": "programs/synth/sensor_benchmark/sensor_benchmark_coproc.bin"
 }
 
 def perform_binary_substitution(target_file_path: str, test_token: str, binary_file_path: str) -> int:
