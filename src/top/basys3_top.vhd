@@ -14,6 +14,8 @@ library ieee;
 use ieee.std_logic_1164.all;
 
 use work.riscv.all;
+use work.implementation.all;
+use work.assignment.all;
 
 entity basys3_top is
     generic (
@@ -44,6 +46,68 @@ entity basys3_top is
 end entity;
 
 architecture structural of basys3_top is
+    component board_instruction_memory is
+        generic (
+            imem_contents : imem_init_vec_t
+        );
+        port (
+            instr_mem_addr : in std_logic_vector (REGISTER_WIDTH - 1 downto 0);
+            instr_mem_data : out std_logic_vector (INSTRUCTION_WIDTH - 1 downto 0);
+            instr_mem_valid : out std_logic
+        );
+    end component;
+
+    component board_data_memory is
+        generic (
+            memory_size : positive
+        );
+        port (
+            clk : in std_logic;
+            rst : in std_logic;
+            addr : in std_logic_vector (REGISTER_WIDTH - 1 downto 0);
+            read_data : out std_logic_vector (REGISTER_WIDTH - 1 downto 0);
+            read_data_valid : out std_logic;
+            write_data : in std_logic_vector (INSTRUCTION_WIDTH - 1 downto 0);
+            write_en : in std_logic;
+            write_width : in natural range 1 to 4
+        );
+    end component;
+
+    component core is
+        port (
+            clk : in std_logic;
+            rst : in std_logic;
+            clk_en : in std_logic := '1';
+            instr_mem_addr : out std_logic_vector (REGISTER_WIDTH - 1 downto 0);
+            instr_mem_data : in std_logic_vector (INSTRUCTION_WIDTH - 1 downto 0);
+            instr_mem_valid : in std_logic;
+            data_mem_addr : out std_logic_vector (REGISTER_WIDTH - 1 downto 0);
+            data_mem_data : in std_logic_vector (REGISTER_WIDTH - 1 downto 0);
+            data_mem_valid : in std_logic;
+            data_mem_write_en : out std_logic;
+            data_mem_write_data : out std_logic_vector (REGISTER_WIDTH - 1 downto 0);
+            data_mem_write_width : out natural range 1 to 4;
+            -- Basys3 IO ports. These can be stubbed if the synthesis target is not the
+            -- aforementioned.
+            sw : in std_logic_vector (15 downto 0);
+            led : out std_logic_vector (15 downto 0);
+            display_register : out std_logic_vector (15 downto 0)
+        );
+    end component;
+
+    component sevenseg_driver is
+        generic (
+            CYCLES_PER_DIGIT : positive := 25000
+        );
+        port (
+            clk : in std_logic;
+            rst : in std_logic;
+            value : in std_logic_vector (15 downto 0);
+            anode : out std_logic_vector (3 downto 0);
+            segment : out std_logic_vector (6 downto 0)
+        );
+    end component;
+
     -- Conditioned button signals.
     signal run_button_level : std_logic;
     signal run_button_pulse : std_logic;
@@ -67,30 +131,8 @@ architecture structural of basys3_top is
     signal core_dmem_write_en : std_logic;
     signal core_dmem_write_width : natural range 1 to 4;
 
-    -- External data-memory side of the interconnect.
-    signal memory_addr : std_logic_vector(REGISTER_WIDTH - 1 downto 0);
-    signal memory_read_data : std_logic_vector(REGISTER_WIDTH - 1 downto 0);
-    signal memory_valid : std_logic;
-    signal memory_write_data : std_logic_vector(REGISTER_WIDTH - 1 downto 0);
-    signal memory_write_en : std_logic;
-    signal memory_write_width : natural range 1 to 4;
+    signal seven_segment_value : std_logic_vector (15 downto 0);
 
-    signal rom_data_addr : std_logic_vector(REGISTER_WIDTH - 1 downto 0);
-    signal rom_data_read_data : std_logic_vector(REGISTER_WIDTH - 1 downto 0);
-    signal rom_data_valid : std_logic;
-
-    signal coproc_mem_addr : std_logic_vector(REGISTER_WIDTH - 1 downto 0);
-    signal coproc_mem_read_data : std_logic_vector(7 downto 0);
-    signal coproc_mem_write_en : std_logic;
-    signal coproc_mem_write_data : std_logic_vector(7 downto 0);
-
-    -- I/O side of the interconnect.
-    signal io_addr : std_logic_vector(REGISTER_WIDTH - 1 downto 0);
-    signal io_write_data : std_logic_vector(REGISTER_WIDTH - 1 downto 0);
-    signal io_write_en : std_logic;
-    signal io_read_data : std_logic_vector(REGISTER_WIDTH - 1 downto 0);
-    signal io_hit : std_logic;
-    signal display_overflow : std_logic;
 begin
     -- The decimal point is unused and active-low, so keep it off.
     decimal_point <= '1';
@@ -129,96 +171,55 @@ begin
             running_out => core_running
         );
 
-    core_inst: entity work.core
-        port map (
-            clk => clk,
-            rst => reset_button,
-            clk_en => core_enable,
-            instr_mem_addr => core_imem_addr,
-            instr_mem_data => core_imem_data,
-            instr_mem_valid => core_imem_valid,
-            data_mem_addr => core_dmem_addr,
-            data_mem_data => core_dmem_read_data,
-            data_mem_valid => core_dmem_valid,
-            data_mem_write_en => core_dmem_write_en,
-            data_mem_write_data => core_dmem_write_data,
-            data_mem_write_width => core_dmem_write_width,
-            coproc_mem_addr => coproc_mem_addr,
-            coproc_mem_read_data => coproc_mem_read_data,
-            coproc_mem_write_en => coproc_mem_write_en,
-            coproc_mem_write_data => coproc_mem_write_data
-        );
 
-    program_rom_inst: entity work.program_rom
-        port map (
-            instr_addr => core_imem_addr,
-            instr_data => core_imem_data,
-            instr_valid => core_imem_valid,
-            data_addr => rom_data_addr,
-            data_read_data => rom_data_read_data,
-            data_valid => rom_data_valid
-        );
+    sevenseg_driver_inst: sevenseg_driver generic map (
+        CYCLES_PER_DIGIT => CYCLES_PER_DIGIT
+    )
+     port map(
+        clk => clk,
+        rst => reset_button,
+        value => seven_segment_value,
+        anode => anode,
+        segment => segment
+    );
 
-    system_memory_interconnect_inst: entity work.system_memory_interconnect
-        port map (
-            clk => clk,
-            core_addr => core_dmem_addr,
-            core_write_data  => core_dmem_write_data,
-            core_write_en => core_dmem_write_en,
-            core_write_width => core_dmem_write_width,
-            core_read_data => core_dmem_read_data,
-            core_valid => core_dmem_valid,
+    core_inst: core port map (
+        clk => clk,
+        rst => reset_button,
+        clk_en => core_enable,
+        instr_mem_addr => core_imem_addr,
+        instr_mem_data => core_imem_data,
+        instr_mem_valid => core_imem_valid,
+        data_mem_addr => core_dmem_addr,
+        data_mem_data => core_dmem_read_data,
+        data_mem_valid => core_dmem_valid,
+        data_mem_write_en => core_dmem_write_en,
+        data_mem_write_data => core_dmem_write_data,
+        data_mem_write_width => core_dmem_write_width,
+        sw => switches,
+        led => leds,
+        display_register => seven_segment_value
+    );
 
-            rom_addr => rom_data_addr,
-            rom_read_data => rom_data_read_data,
-            rom_valid => rom_data_valid,
+    board_instruction_memory_inst: board_instruction_memory generic map (
+        imem_contents => IMEM_INIT_ACTIVE_PROGRAM
+    ) port map (
+        instr_mem_addr => core_imem_addr,
+        instr_mem_data => core_imem_data,
+        instr_mem_valid => core_imem_valid 
+    );
 
-            dmem_addr => memory_addr,
-            dmem_read_data => memory_read_data,
-            dmem_valid => memory_valid,
-            dmem_write_data => memory_write_data,
-            dmem_write_en => memory_write_en,
-            dmem_write_width => memory_write_width,
-
-            io_addr => io_addr,
-            io_write_data => io_write_data,
-            io_write_en => io_write_en,
-            io_read_data => io_read_data,
-            io_hit => io_hit
-        );
-
-    shared_dmem_inst: entity work.shared_dmem
-        port map (
-            clk => clk,
-            cpu_addr => memory_addr,
-            cpu_read_data => memory_read_data,
-            cpu_valid => memory_valid,
-            cpu_write_en => memory_write_en,
-            cpu_write_data => memory_write_data,
-            cpu_write_width => memory_write_width,
-            coproc_addr => coproc_mem_addr,
-            coproc_read_data => coproc_mem_read_data,
-            coproc_write_en => coproc_mem_write_en,
-            coproc_write_data => coproc_mem_write_data
-        );
-
-    io_subsystem_inst: entity work.io_subsystem
-        generic map (
-            CYCLES_PER_DIGIT => CYCLES_PER_DIGIT
-        )
-        port map (
-            clk => clk,
-            rst => reset_button,
-            addr => io_addr,
-            write_data => io_write_data,
-            write_en => io_write_en,
-            read_data => io_read_data,
-            io_hit => io_hit,
-            switches_raw => switches,
-            leds => leds,
-            anode => anode,
-            segment => segment,
-            display_overflow => display_overflow
-        );
+    board_data_memory_inst: board_data_memory generic map (
+        memory_size => synth_memory_size
+    ) port map (
+        clk => clk,
+        rst => reset_button,
+        addr => core_dmem_addr,
+        read_data => core_dmem_read_data,
+        read_data_valid => core_dmem_valid,
+        write_data => core_dmem_write_data,
+        write_en => core_dmem_write_en,
+        write_width => core_dmem_write_width
+    );
 
 end architecture;

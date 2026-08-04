@@ -9,6 +9,7 @@ use ieee.numeric_std.all;
 
 use work.riscv.all;
 use work.implementation.all;
+use work.functions.all;
 use work.assignment.all;
 
 entity decode is
@@ -54,41 +55,12 @@ entity decode is
         branch_vector : out std_logic_vector (REGISTER_WIDTH - 1 downto 0);
         branch_vector_abs : out branch_vector_t;
         is_lui : out std_logic;
-
         coproc_en : out std_logic;
         coproc_op : out funct3_t
     );
 end decode;
 
 architecture behavioural of decode is
-    -- Sign extension.
-    -- TODO put this in a package so it can be unit tested and re-used in MEM for loads.
-    function sign_extend(
-            src : std_logic_vector;
-            dst_width : integer
-            ) return std_logic_vector is
-            variable extended : std_logic_vector (dst_width - 1 downto 0) := (others => '0');
-            -- Avoids an annoying GHDL error regarding the ambiguous direction of src.
-            variable source : std_logic_vector (src'length - 1 downto 0) := src;
-        begin
-            -- Helpfully this will also fail any VUnit tests that run this.
-            assert (src'length < dst_width)
-                report "sign_extend called with source greater than destination"
-                severity error;
-
-        if source'length = 1 then
-            extended := (others => source(0));
-        else
-            extended(source'length - 2 downto 0) := source(source'high - 1 downto source'low);
-
-            for i in 0 to extended'length - source'length loop
-                extended(extended'length - 1 - i) := source(source'high);
-            end loop;
-        end if;
-
-        return extended;
-    end function;
-
     signal bc_effective_operand_1 : std_logic_vector (REGISTER_WIDTH - 1 downto 0);
     signal bc_effective_operand_2 : std_logic_vector (REGISTER_WIDTH - 1 downto 0);
 
@@ -161,19 +133,18 @@ begin
 
     
     -- Now the big Opcode switch that determines operations.
-    process (all)
+    process (
+        rst,
+        instr,
+        register_file_reg_b_data,
+        alu_op,
+        valid_in,
+        bc_effective_operand_1,
+        bc_effective_operand_2
+    )
         variable u_type_immediate : immu_t;
     begin
-        -- Safe defaults make this a purely combinational decoder for invalid or
-        -- unsupported inputs; each implemented opcode overrides what it needs.
-        opcode_type <= R;
-        operand_2 <= register_file_reg_b_data;
         register_write_en <= '0';
-        register_write_src <= ALU;
-        branch_cond <= false;
-        branch_vector <= (others => '0');
-        memory_write_data <= (others => '0');
-        memory_write_data_addr <= 0;
         coproc_en <= '0';
         coproc_op <= OP_VADD;
 
@@ -187,6 +158,7 @@ begin
                 branch_cond <= false;
                 memory_write_data <= (others => '0');
                 memory_write_data_addr <= 0;
+                branch_vector <= (others => '0');
             when OP_IMM =>
                 register_write_en <= '1';
                 operand_2 <= sign_extend(get_imm12(instr), REGISTER_WIDTH);
@@ -195,6 +167,7 @@ begin
                 branch_cond <= false;
                 memory_write_data <= (others => '0');
                 memory_write_data_addr <= 0;
+                branch_vector <= (others => '0');
             when OP_BRANCH =>
                 -- Load the branch comparator and compute the vector, which is highly
                 -- fragmented.
@@ -220,7 +193,8 @@ begin
                     when B_BGEU =>
                         branch_cond <= unsigned(bc_effective_operand_1) >= unsigned(bc_effective_operand_2);
                     when others =>
-                        report "Encountered unknown branch operator " & to_string(alu_op) severity error;
+                        branch_cond <= false;
+                        report "Encountered unknown branch operator " & to_string(alu_op) severity warning;
                 end case;
                 
                 -- TODO if take_branch is true and the branch vector is not aligned to a 4-byte boundary,
@@ -234,6 +208,7 @@ begin
                 memory_write_data_addr <= 0;
                 branch_cond <= false;
                 operand_2 <= sign_extend(get_imm12(instr), REGISTER_WIDTH);
+                branch_vector <= (others => '0');
             when OP_STORE =>
                 opcode_type <= S;
                 branch_cond <= false;
@@ -242,6 +217,7 @@ begin
                 memory_write_data <= register_file_reg_b_data;
                 memory_write_data_addr <= to_integer(unsigned(get_rs2(instr)));
                 operand_2 <= sign_extend(get_imms(instr), REGISTER_WIDTH);
+                branch_vector <= (others => '0');
             when OP_JAL =>
                 opcode_type <= J;
 
@@ -267,6 +243,7 @@ begin
                 branch_cond <= true;
                 -- TODO if the branch vector is not aligned to a 4-byte boundary,
                 --      an exception should be raised (for now, crash a simulation).
+                assert false report "JALR called! Setting the branch vector to " & to_string(std_logic_vector(signed(bc_effective_operand_1) + signed(sign_extend(get_imm12(instr) & "0", REGISTER_WIDTH)))) severity warning;
                 branch_vector <= std_logic_vector(signed(bc_effective_operand_1) + signed(sign_extend(get_imm12(instr) & "0", REGISTER_WIDTH)));
             when OP_FENCE =>
                 -- This doesn't do anything. Ordinarily, it would stall this hart (core) until
@@ -279,6 +256,9 @@ begin
                 memory_write_data <= (others => '0');
                 memory_write_data_addr <= 0;
                 opcode_type <= S;
+                branch_vector <= (others => '0');
+                operand_2 <= (others => '0');
+                register_write_src <= ALU;
             when OP_SYSTEM =>
                 -- In our light implementation, we don't provide ECALL or EBREAK, so we'll stub
                 -- these. Eventually we will by allowing EBREAK to halt the processor as a breakpoint,
@@ -288,6 +268,9 @@ begin
                 memory_write_data <= (others => '0');
                 memory_write_data_addr <= 0;
                 opcode_type <= S;
+                branch_vector <= (others => '0');
+                operand_2 <= (others => '0');
+                register_write_src <= ALU;
             when OP_LUI =>
                 -- This is functionally the same as an immediate ALU operation, albeit with no operand.
                 u_type_immediate := get_immu(instr);
@@ -299,6 +282,7 @@ begin
                 memory_write_data <= (others => '0');
                 memory_write_data_addr <= 0;
                 opcode_type <= U;
+                branch_vector <= (others => '0');
             when OP_AUIPC =>
                 u_type_immediate := get_immu(instr);
                 operand_2(operand_2'length - 1 downto operand_2'length - u_type_immediate'length) <= u_type_immediate;
@@ -309,12 +293,14 @@ begin
                 memory_write_data <= (others => '0');
                 memory_write_data_addr <= 0;
                 opcode_type <= U;
+                branch_vector <= (others => '0');
             when OP_COPROC =>
-                -- Reuse the S-type/store data path:
+                -- Custom S-type encoding:
                 --   src_a = x[rs1]
                 --   src_b = x[rs2] (or the VSCALE scalar)
                 --   dest  = x[rs1] + sext(imm_S)
                 branch_cond <= false;
+                branch_vector <= (others => '0');
                 register_write_en <= '0';
                 register_write_src <= ALU;
                 coproc_en <= '1';
@@ -333,6 +319,15 @@ begin
                     severity failure;
             when others =>
                 -- TODO
+                branch_cond <= false;
+                memory_write_data <= (others => '0');
+                memory_write_data_addr <= 0;
+                opcode_type <= I;
+                branch_vector <= (others => '0');
+                register_write_src <= ALU;
+                -- This shouldn't happen in practice. It does however happen if this stage is mistakenly forwarded,
+                -- upon which the humerous constant there is easy to identify in a simulation readout.
+                operand_2 <= X"DEADBEEF";
                 assert rst = '1' or valid_in = '0'
                     report "Encountered unimplemented opcode " & to_string(get_opcode(instr))
                     severity failure;

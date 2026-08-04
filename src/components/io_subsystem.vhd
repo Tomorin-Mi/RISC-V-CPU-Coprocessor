@@ -57,6 +57,7 @@ begin
             write_data     => write_data,
             write_en       => write_en,
             read_data      => read_data,
+            op_width       => 1,
             io_hit         => io_hit,
             switches       => switches_synced,
             sevenseg_value => sevenseg_binary,

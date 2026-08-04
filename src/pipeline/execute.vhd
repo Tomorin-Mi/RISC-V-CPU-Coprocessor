@@ -41,7 +41,6 @@ entity execute is
         memory_read_unsigned : out std_logic;
         memory_write_data : out std_logic_vector (REGISTER_WIDTH - 1 downto 0);
         is_lui : in std_logic;
-
         coproc_en_in : in std_logic;
         coproc_op_in : in funct3_t;
         coproc_en : out std_logic;
@@ -61,7 +60,6 @@ begin
     memory_op_width <= memory_op_width_in;
     memory_read_unsigned <= memory_read_unsigned_in;
     memory_write_data <= memory_write_data_in;
-
     coproc_en <= coproc_en_in;
     coproc_op <= coproc_op_in;
     coproc_src_a <= operand_1;
@@ -70,8 +68,6 @@ begin
     -- or instructions that write special values, e.g., branch and jump instructions,
     -- override the value passed to writeback.
     process (rst, valid_in, alu_op, alu_sub_op, instr_type, operand_1, operand_2) begin
-        alu_result <= (others => '0');
-
         case alu_op is
             when OP_ADD =>
                 -- Glorious RISC-V allows ignoring integer overflow, so no exception
@@ -134,6 +130,8 @@ begin
                 -- the address in register_write_value, while the data to be written was
                 -- already obtained in decode and hence can be forwarded lazily in an
                 -- extra register.
+                
+                -- assert false report "Store! Setting register_write_value to " & to_hstring(unsigned(operand_1) + unsigned(operand_2)) & " from appends " & to_hstring(unsigned(operand_1)) & " and " & to_hstring(unsigned(operand_2)) severity warning;
                 register_write_value <= std_logic_vector(unsigned(operand_1) + unsigned(operand_2));
             when B =>
                 -- Branch instruction, also no write value.

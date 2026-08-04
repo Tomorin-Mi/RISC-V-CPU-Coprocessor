@@ -56,7 +56,7 @@ begin
     core_running_spy <= << signal .basys3_top_tb.dut.core_running : std_logic >>;
     reg_file_spy <= << signal .basys3_top_tb.dut.core_inst.register_file_inst.regfile_arr :
         regfile_arr_t >>;
-    sevenseg_binary_spy <= << signal .basys3_top_tb.dut.io_subsystem_inst.sevenseg_binary :
+    sevenseg_binary_spy <= << signal .basys3_top_tb.dut.seven_segment_value :
         std_logic_vector(15 downto 0) >>;
 
     main: process

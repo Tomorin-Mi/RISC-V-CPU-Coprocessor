@@ -3,10 +3,6 @@
 -- This module is designed to instantiate our processor, any instances
 -- of IMEM and DMEM required, and then duct-tape the various IO components
 -- of the Basys3 board to the processor's ports.
---
--- TODO for now this file is stubbed to the adder unit to demonstrate usage
--- of the makefile to orchestrate using Vivado without having the bloated
--- Swing interface open. This needs to be re-written to use the processor.
 
 library ieee;
 use ieee.std_logic_1164.all;

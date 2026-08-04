@@ -208,9 +208,9 @@ begin
             );
 
             if operation = OP_VADD then
-                check_equal(cycles, 258, "VADD cycle count mismatch");
+                check_equal(cycles,386,"VADD cycle count mismatch");
             else
-                check_equal(cycles, 194, "coprocessor cycle count mismatch");
+                check_equal(cycles,258,"coprocessor cycle count mismatch");
             end if;
 
             report "coprocessor cycles = " & integer'image(cycles) severity note;

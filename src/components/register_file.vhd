@@ -27,7 +27,7 @@ architecture rtl of register_file is
     signal regfile_arr : regfile_arr_t := (others => (others => '0'));
     attribute DONT_TOUCH of regfile_arr : signal is true;
 begin
-    reg_writes: process (clk, rst) begin
+    reg_writes: process (clk, rst, register_write_addr, register_write_en) begin
         if rst = '1' then
             regfile_arr <= (others => (others => '0'));
         elsif rising_edge(clk) and (?? register_write_en) and register_write_addr /= 0 then

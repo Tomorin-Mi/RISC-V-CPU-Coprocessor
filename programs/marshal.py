@@ -1,5 +1,6 @@
 # Marshaller for compiled VHDL programs.
 SIM_REF_FILE_LOCATION = "./sim/c/ref.vhd"
+SYNTH_REF_FILE_LOCATION = "./src/pkg/assign.vhd"
 REQUIRED_KEYS = {"test_token", "program_imem_path"}
 
 SIM_TEST_MAPPINGS = [
@@ -18,15 +19,26 @@ SIM_TEST_MAPPINGS = [
     },
     {
         "test_token": "SENSORBENCH_CPU_TEST",
-        "program_imem_path":
-            "programs/synth/sensor_benchmark/sensor_benchmark_cpu.bin"
+        "program_imem_path": "programs/synth/sensor_benchmark/sensor_benchmark_cpu.bin"
     },
     {
         "test_token": "SENSORBENCH_COPROC_TEST",
-        "program_imem_path":
-            "programs/synth/sensor_benchmark/sensor_benchmark_coproc.bin"
+        "program_imem_path": "programs/synth/sensor_benchmark/sensor_benchmark_coproc.bin"
+    },
+    {
+        "test_token": "IMEM_READ_TEST",
+        "program_imem_path": "programs/sim/mem_array_c/boot.bin"
+    },
+    {
+        "test_token": "MMIO_TEST",
+        "program_imem_path": "programs/sim/mmio_c/boot.bin"
     }
 ]
+
+SYNTH_MAPPING = {
+    "token": "SYNTH_IMEM_INIT",
+    "program_imem_path": "programs/synth/sensor_benchmark/sensor_benchmark_coproc.bin"
+}
 
 def perform_binary_substitution(target_file_path: str, test_token: str, binary_file_path: str) -> int:
     try:
@@ -100,3 +112,13 @@ if __name__ == "__main__":
             )
             
             print(f"Wrote {dmem_written} bytes into DMEM array of simulation test package.")
+    
+    print(f"Marshalling the program with name '{SYNTH_MAPPING['token']}' to be synthesized.")
+
+    written = perform_binary_substitution(
+        SYNTH_REF_FILE_LOCATION,
+        SYNTH_MAPPING['token'],
+        SYNTH_MAPPING['program_imem_path']
+    )
+
+    print(f"Wrote {written} bytes into IMEM array of synthesis package.")

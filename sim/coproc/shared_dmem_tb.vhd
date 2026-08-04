@@ -15,6 +15,7 @@ end entity;
 
 architecture tb of shared_dmem_tb is
     constant CLOCK_PERIOD : time := 10 ns;
+    constant STATUS_OFFSET : natural := to_integer(unsigned(COPROC_STATUS_ADDR)-unsigned(MEMORY_START));
 
     signal clk : std_logic := '0';
     signal cpu_addr : std_logic_vector(REGISTER_WIDTH - 1 downto 0) := MEMORY_START;
@@ -102,7 +103,7 @@ begin
                 check_equal(cpu_read_data(31 downto 24), std_logic_vector'(X"A5"));
 
             elsif run("Completion status address is inside shared DMEM") then
-                coproc_write(MEMORY_SIZE - 1, X"01");
+                coproc_write(STATUS_OFFSET,X"01");
                 cpu_addr <= COPROC_STATUS_ADDR;
                 wait for 1 ns;
                 check_equal(cpu_valid, '1');

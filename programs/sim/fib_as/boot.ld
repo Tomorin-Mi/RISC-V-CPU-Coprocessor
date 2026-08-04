@@ -1,6 +1,6 @@
 /* Very simple linker script. */
 ENTRY(_start)
 SECTIONS {
-    . = 0x8000000;
+    . = 0x80000000;
     .text : { *(.text*) }
 }

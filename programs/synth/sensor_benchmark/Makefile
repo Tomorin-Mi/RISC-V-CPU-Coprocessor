@@ -1,17 +1,15 @@
 HOST_CC ?= cc
-include ../../toolchain.mk
-
-CC := $(RISCV_PREFIX)gcc
-AS := $(RISCV_PREFIX)as
-LD := $(RISCV_PREFIX)ld
-OBJCOPY := $(RISCV_PREFIX)objcopy
-OBJDUMP := $(RISCV_PREFIX)objdump
-SIZE := $(RISCV_PREFIX)size
+CC := riscv32-unknown-elf-gcc
+AS := riscv32-unknown-elf-as
+LD := riscv32-unknown-elf-ld
+OBJCOPY := riscv32-unknown-elf-objcopy
+OBJDUMP := riscv32-unknown-elf-objdump
+SIZE := riscv32-unknown-elf-size
 
 WARNINGS := -Wall -Wextra -Wpedantic -Werror
 COMMON_CFLAGS := $(WARNINGS) -std=c11 -Os -march=rv32i -mabi=ilp32 \
-                 -ffreestanding -nostdlib -fno-pie -fno-pic \
-                 -fno-stack-protector -ffunction-sections -fdata-sections
+	-ffreestanding -nostdlib -fno-pie -fno-pic -fno-stack-protector \
+	-ffunction-sections -fdata-sections
 ASFLAGS := -march=rv32i -mabi=ilp32 -mno-relax
 LDFLAGS := -m elf32lriscv -T boot.ld --gc-sections
 
@@ -26,12 +24,10 @@ run-host: host
 	./sensor_benchmark_host_coproc
 
 sensor_benchmark_host_cpu: main.c
-	$(HOST_CC) $(WARNINGS) -std=c11 -O2 -DHOST_TEST=1 \
-		-DUSE_COPROCESSOR=0 $< -o $@
+	$(HOST_CC) $(WARNINGS) -std=c11 -O2 -DHOST_TEST=1 -DUSE_COPROCESSOR=0 $< -o $@
 
 sensor_benchmark_host_coproc: main.c
-	$(HOST_CC) $(WARNINGS) -std=c11 -O2 -DHOST_TEST=1 \
-		-DUSE_COPROCESSOR=1 $< -o $@
+	$(HOST_CC) $(WARNINGS) -std=c11 -O2 -DHOST_TEST=1 -DUSE_COPROCESSOR=1 $< -o $@
 
 boot.o: boot.s
 	$(AS) $(ASFLAGS) -o $@ $<

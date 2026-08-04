@@ -51,7 +51,6 @@ begin
     -- it is present in the MEM/WB register, override its value, else ignore it.
 
     -- Operand 1 has some extra details - it needs to know where the read source is coming from.
-    -- TODO once data memory is non-combinational, this must also stall IF/ID/EX until MEM clears.
     operand_1_relevant <= '1' when ex_insn_type /= J and ex_insn_type /= U else '0';
     process (
         mem_valid,

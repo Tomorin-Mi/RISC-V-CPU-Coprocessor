@@ -1,12 +1,10 @@
 .section .text.start
 .global _start
 _start:
-    /* Stack near the top of the proposed 1 KiB DMEM window. */
-    lui sp, 0xC0000
-    addi sp, sp, 1008
+    /* Use the top of Matt's 128 KiB synthesized DMEM as the stack. */
+    lui sp, 0xF0020
     add s0, zero, sp
     jal ra, main
 
 halt:
     jal zero, halt
-    

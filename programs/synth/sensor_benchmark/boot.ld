@@ -8,7 +8,7 @@ SECTIONS
         *(.rodata*)
     }
 
-    . = 0xC0000000;
+    . = 0xF0000000;
     .data : { *(.data*) }
     .bss : {
         _BSS_START_ = .;
@@ -17,5 +17,5 @@ SECTIONS
         _BSS_END_ = .;
     }
 
-    ASSERT(_BSS_END_ <= 0xC0000200, "SensorBench BSS is too large")
+    ASSERT(_BSS_END_ <= 0xF0000200, "SensorBench BSS is too large")
 }
