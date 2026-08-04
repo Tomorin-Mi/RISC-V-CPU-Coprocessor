@@ -131,6 +131,30 @@ begin
                 wait for 1 ps;
                 check_equal(running_out, '1', "Running state was not retained");
                 check_equal(core_enable, '1', "Core did not continue running");
+
+            elsif run("Presentation run step pause sequence") then
+                reset_uut;
+
+                step_pulse <= '1';
+                wait for CLOCK_PERIOD;
+                check_equal(core_enable,'1',"Step did not enable the core");
+                check_equal(running_out,'0',"Step changed the running state");
+
+                step_pulse <= '0';
+                wait for CLOCK_PERIOD;
+                check_equal(core_enable,'0',"Core remained enabled after step");
+
+                toggle_run;
+                check_equal(running_out,'1',"Run did not start");
+                check_equal(core_enable,'1',"Running core was not enabled");
+
+                wait for CLOCK_PERIOD*3;
+
+                toggle_run;
+                check_equal(running_out,'0',"Second toggle did not pause");
+                check_equal(core_enable,'0',"Paused core remained enabled");
+
+                wait for CLOCK_PERIOD;
             end if;
         end loop;
 

@@ -93,6 +93,7 @@ begin
                 wait for 1 ns;
                 check_equal(core_valid, '1');
                 check_equal(core_read_data, std_logic_vector'(X"C0C1C2C3"));
+                wait for 1 ns;
 
             elsif run("Write routing preserves data and width") then
                 dmem_valid <= '1';
@@ -155,7 +156,48 @@ begin
                 check_equal(dmem_write_en, '0', "Unmapped address enabled DMEM write");
                 check_equal(io_write_en, '0', "Unmapped address enabled IO write");
                 core_write_en <= '0';
-            end if;
+
+            elsif run("Presentation read priority") then
+                dmem_valid <= '1';
+                rom_valid <= '1';
+                io_hit <= '1';
+                wait for 10 ns;
+                check_equal(core_read_data,std_logic_vector'(X"C0C1C2C3"));
+
+                io_hit <= '0';
+                wait for 10 ns;
+                check_equal(core_read_data,std_logic_vector'(X"A0A1A2A3"));
+
+                rom_valid <= '0';
+                wait for 10 ns;
+                check_equal(core_read_data,std_logic_vector'(X"B0B1B2B3"));
+
+            elsif run("Presentation write routing") then
+                core_write_en <= '1';
+
+                dmem_valid <= '1';
+                io_hit <= '0';
+                wait for 10 ns;
+                check_equal(dmem_write_en,'1');
+                check_equal(io_write_en,'0');
+
+                dmem_valid <= '0';
+                io_hit <= '1';
+                wait for 10 ns;
+                check_equal(dmem_write_en,'0');
+                check_equal(io_write_en,'1');
+
+                dmem_valid <= '1';
+                io_hit <= '1';
+                wait for 10 ns;
+                check_equal(dmem_write_en,'0');
+                check_equal(io_write_en,'1');
+
+                core_write_en <= '0';
+                wait for 10 ns;
+                check_equal(dmem_write_en,'0');
+                check_equal(io_write_en,'0');
+                        end if;
         end loop;
 
         test_runner_cleanup(runner);
