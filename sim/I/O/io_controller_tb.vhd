@@ -58,10 +58,13 @@ begin
             write_en => write_en,
             read_data => read_data,
             op_width => 1,
+            read_en => '1',
             io_hit => io_hit,
             switches => switches,
             sevenseg_value => sevenseg_value,
-            leds => leds
+            leds => leds,
+            uart_rx => '1',
+            uart_tx => open
         );
 
     test_main: process
@@ -176,7 +179,7 @@ begin
                 check_equal(io_hit, '0', "Address immediately above the register block asserted io_hit");
                 check_equal(read_data, std_logic_vector'(X"00000000"), "Invalid I/O address returned non-zero data");
 
-                addr <= X"C0000000";
+                addr <= X"F0000000";
                 wait for 1 ns;
                 check_equal(io_hit, '0', "A normal memory address asserted io_hit");
 

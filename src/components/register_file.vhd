@@ -22,15 +22,12 @@ entity register_file is
 end entity;
 
 architecture rtl of register_file is
-    attribute DONT_TOUCH : boolean;
-    
     signal regfile_arr : regfile_arr_t := (others => (others => '0'));
-    attribute DONT_TOUCH of regfile_arr : signal is true;
 begin
     reg_writes: process (clk, rst, register_write_addr, register_write_en) begin
         if rst = '1' then
             regfile_arr <= (others => (others => '0'));
-        elsif rising_edge(clk) and (?? register_write_en) and register_write_addr /= 0 then
+        elsif rising_edge(clk) and (register_write_en = '1') and register_write_addr /= 0 then
             regfile_arr(register_write_addr) <= register_write_data;
         end if;
     end process;
@@ -38,7 +35,7 @@ begin
     -- Avoids hazards from the use of the rising edge (rather than the falling one)
     -- above.
     register_a_short_circuit: process (register_a_addr, register_write_addr, register_write_en, register_write_data, regfile_arr) begin
-        if (?? register_write_en) and register_a_addr = register_write_addr and register_a_addr /= 0 then
+        if (register_write_en = '1') and register_a_addr = register_write_addr and register_a_addr /= 0 then
             register_a_data <= register_write_data;
         else
             register_a_data <= regfile_arr(register_a_addr);
@@ -46,7 +43,7 @@ begin
     end process;
 
     register_b_short_circuit: process (register_b_addr, register_write_addr, register_write_en, register_write_data, regfile_arr) begin
-        if (?? register_write_en) and register_b_addr = register_write_addr and register_b_addr /= 0 then
+        if (register_write_en = '1') and register_b_addr = register_write_addr and register_b_addr /= 0 then
             register_b_data <= register_write_data;
         else
             register_b_data <= regfile_arr(register_b_addr);

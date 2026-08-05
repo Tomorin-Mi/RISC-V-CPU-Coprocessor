@@ -125,11 +125,13 @@ begin
             end if;
         end if;
 
-        if offset >= 0 then  
-            mem_read_data <= mem.load(offset);
-        else
-            mem_read_data <= (others => '0');
-        end if;    
+        if rising_edge(clk) then
+            if offset >= 0 then  
+                mem_read_data <= mem.load(offset);
+            else
+                mem_read_data <= (others => '0');
+            end if;    
+        end if;
     end process;
 
     main: process
@@ -178,10 +180,10 @@ begin
             en <= '0';
 
             -- Make sure variables are uninitialised
-            op <= (others => 'X');
-            src_a <= (others => 'X');
-            src_b <= (others => 'X');
-            dest <= (others => 'X');
+            op <= (others => '-');
+            src_a <= (others => '-');
+            src_b <= (others => '-');
+            dest <= (others => '-');
 
             wait for 1 ns;
             check(busy = '1', "busy did not assert after the enable pulse");
@@ -228,7 +230,7 @@ begin
         test_runner_setup(runner, runner_cfg);
 
         while test_suite loop
-            mem.fill((others => 'X'));
+            mem.fill((others => 'U'));
             reset_dut;
 
             --Vector adding tests
@@ -241,8 +243,9 @@ begin
 
                 issue(OP_VADD, OFF_B, abs_addr(OFF_C), OFF_A);
                 check_vector(OFF_A, expected, "vadd_basic");
+            end if;
 
-            elsif run("vadd_zero") then
+            if run("vadd_zero") then
                 for i in 0 to VEC_LEN - 1 loop
                     mem_store(OFF_B + i, i);
                     expected(i) := i;
@@ -251,8 +254,9 @@ begin
 
                 issue(OP_VADD, OFF_B, abs_addr(OFF_C), OFF_A);
                 check_vector(OFF_A, expected, "vadd_zero_zero");
+            end if;
 
-            elsif run("vadd_same") then
+            if run("vadd_same") then
                 --B and C are the same
                 for i in 0 to VEC_LEN - 1 loop
                     mem_store(OFF_B + i, i);
@@ -261,8 +265,9 @@ begin
 
                 issue(OP_VADD, OFF_B, abs_addr(OFF_B), OFF_A);
                 check_vector(OFF_A, expected, "vadd_same");
+            end if;
 
-            elsif run("vadd_wrap") then
+            if run("vadd_wrap") then
                 fill_vector(OFF_B, 200);
                 fill_vector(OFF_C, 100);
                 for i in 0 to VEC_LEN - 1 loop
@@ -271,9 +276,10 @@ begin
 
                 issue(OP_VADD, OFF_B, abs_addr(OFF_C), OFF_A);
                 check_vector(OFF_A, expected, "vadd_wrap");
+            end if;
 
             --Vector scaling tests
-            elsif run("vscale_by_zero") then
+            if run("vscale_by_zero") then
                 fill_vector(OFF_B, 16#7F#);
                 for i in 0 to VEC_LEN - 1 loop
                     expected(i) := 0;
@@ -281,8 +287,9 @@ begin
 
                 issue(OP_VSCALE, OFF_B, X"00000000", OFF_A);
                 check_vector(OFF_A, expected, "vscale_by_zero");
+            end if;
 
-            elsif run("vscale_by_one") then
+            if run("vscale_by_one") then
                 -- nothing should change
                 for i in 0 to VEC_LEN - 1 loop
                     mem_store(OFF_B + i, (3*i));
@@ -290,16 +297,18 @@ begin
                 end loop;
                 issue(OP_VSCALE, OFF_B, X"00000001", OFF_A);
                 check_vector(OFF_A, expected, "vscale_by_one");
+            end if;
 
-            elsif run("vscale_by_two") then
+            if run("vscale_by_two") then
                 for i in 0 to VEC_LEN - 1 loop
                     mem_store(OFF_B + i, i);
                     expected(i) := (i * 2) mod 256;
                 end loop;
                 issue(OP_VSCALE, OFF_B, X"00000002", OFF_A);
                 check_vector(OFF_A, expected, "vscale_by_two");
+            end if;
 
-            elsif run("vscale_wrap") then
+            if run("vscale_wrap") then
                 fill_vector(OFF_B, 200);
                 for i in 0 to VEC_LEN - 1 loop
                     expected(i) := 144;
@@ -307,9 +316,9 @@ begin
 
                 issue(OP_VSCALE, OFF_B, X"00000002", OFF_A);
                 check_vector(OFF_A, expected, "vscale_wrap");
+            end if;
 
-
-            elsif run("vscale_element_independence") then
+            if run("vscale_element_independence") then
                 -- cehcks other element A does not change
                 fill_vector(OFF_B, 0);
                 mem_store(OFF_B + 31, 2);
@@ -320,9 +329,10 @@ begin
 
                 issue(OP_VSCALE, OFF_B, X"00000004", OFF_A);
                 check_vector(OFF_A, expected, "vscale_element_independence");
+            end if;
 
             -- vector clipping tests
-            elsif run("vclip_overflow") then
+            if run("vclip_overflow") then
                 for i in 0 to VEC_LEN - 1 loop
                     mem_store(OFF_B + i, 64 + i);
                     expected(i) := 64;
@@ -330,8 +340,9 @@ begin
 
                 issue(OP_VCLIP, OFF_B, X"00000000", OFF_A);
                 check_vector(OFF_A, expected, "vclip_overflow");
+            end if;
 
-            elsif run("vclip_no_clip") then
+            if run("vclip_no_clip") then
                 for i in 0 to VEC_LEN - 1 loop
                     mem_store(OFF_B + i, i+ 1);
                     expected(i) := (i + 1);
@@ -339,8 +350,9 @@ begin
 
                 issue(OP_VCLIP, OFF_B, X"00000000", OFF_A);
                 check_vector(OFF_A, expected, "vclip_no_clip");
+            end if;
 
-            elsif run("reset_aborts_in_flight") then
+            if run("reset_aborts_in_flight") then
                 fill_vector(OFF_B, 10);
                 fill_vector(OFF_C, 20);
 
@@ -372,6 +384,7 @@ begin
                 wait until rising_edge(clk);
                 wait for 1 ns;
             end if;
+
         end loop;
 
         test_runner_cleanup(runner);

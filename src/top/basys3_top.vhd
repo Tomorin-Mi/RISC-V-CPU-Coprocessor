@@ -40,8 +40,12 @@ entity basys3_top is
 
         -- Four-digit seven-segment display.
         anode : out std_logic_vector(3 downto 0);
-        segment : out std_logic_vector(6 downto 0);
-        decimal_point : out std_logic
+        segment : out std_logic_vector(0 to 6);
+        decimal_point : out std_logic;
+
+        -- UART.
+        uart_rx : in std_logic;
+        uart_tx : out std_logic
     );
 end entity;
 
@@ -63,7 +67,6 @@ architecture structural of basys3_top is
         );
         port (
             clk : in std_logic;
-            rst : in std_logic;
             addr : in std_logic_vector (REGISTER_WIDTH - 1 downto 0);
             read_data : out std_logic_vector (REGISTER_WIDTH - 1 downto 0);
             read_data_valid : out std_logic;
@@ -77,7 +80,6 @@ architecture structural of basys3_top is
         port (
             clk : in std_logic;
             rst : in std_logic;
-            clk_en : in std_logic := '1';
             instr_mem_addr : out std_logic_vector (REGISTER_WIDTH - 1 downto 0);
             instr_mem_data : in std_logic_vector (INSTRUCTION_WIDTH - 1 downto 0);
             instr_mem_valid : in std_logic;
@@ -91,7 +93,9 @@ architecture structural of basys3_top is
             -- aforementioned.
             sw : in std_logic_vector (15 downto 0);
             led : out std_logic_vector (15 downto 0);
-            display_register : out std_logic_vector (15 downto 0)
+            display_register : out std_logic_vector (15 downto 0);
+            uart_rx : in std_logic;
+            uart_tx : out std_logic
         );
     end component;
 
@@ -183,10 +187,12 @@ begin
         segment => segment
     );
 
+    -- The core currently has no clock-enable input. Do not gate the
+    -- physical clock with core_enable; the core should instead use it
+    -- as a synchronous clock-enable for its state-holding components.
     core_inst: core port map (
         clk => clk,
         rst => reset_button,
-        clk_en => core_enable,
         instr_mem_addr => core_imem_addr,
         instr_mem_data => core_imem_data,
         instr_mem_valid => core_imem_valid,
@@ -198,7 +204,9 @@ begin
         data_mem_write_width => core_dmem_write_width,
         sw => switches,
         led => leds,
-        display_register => seven_segment_value
+        display_register => seven_segment_value,
+        uart_rx => uart_rx,
+        uart_tx => uart_tx
     );
 
     board_instruction_memory_inst: board_instruction_memory generic map (
@@ -213,7 +221,6 @@ begin
         memory_size => synth_memory_size
     ) port map (
         clk => clk,
-        rst => reset_button,
         addr => core_dmem_addr,
         read_data => core_dmem_read_data,
         read_data_valid => core_dmem_valid,

@@ -24,14 +24,18 @@ entity core is
         data_mem_write_data : out std_logic_vector (REGISTER_WIDTH - 1 downto 0);
         data_mem_write_width : out natural range 1 to 4;
         -- Basys3 IO ports. These can be stubbed if the synthesis target is not the
-        -- aforementioned.
+        -- aforementioned, or if some IO devices aren't needed.
         sw : in std_logic_vector (15 downto 0);
         led : out std_logic_vector (15 downto 0);
-        display_register : out std_logic_vector (15 downto 0)
+        display_register : out std_logic_vector (15 downto 0);
+        uart_rx : in std_logic;
+        uart_tx : out std_logic
     );
 end core;
 
 architecture behavioural of core is
+    attribute DONT_TOUCH : string;
+
     signal pc : std_logic_vector (REGISTER_WIDTH - 1 downto 0) := RESET_VECTOR;
     signal if_id_reg : if_id_reg_t;
     signal if_id_out : if_id_reg_t;
@@ -41,6 +45,12 @@ architecture behavioural of core is
     signal ex_mem_out : ex_mem_reg_t;
     signal mem_wb_reg : mem_wb_reg_t;
     signal mem_wb_out : mem_wb_reg_t;
+
+    -- attribute DONT_TOUCH of pc : signal is "true";
+    attribute DONT_TOUCH of if_id_reg : signal is "true";
+    attribute DONT_TOUCH of id_ex_reg : signal is "true";
+    attribute DONT_TOUCH of ex_mem_reg : signal is "true";
+    attribute DONT_TOUCH of mem_wb_reg : signal is "true";
 
     -- Register file mappings. The read lines are driven/read by the decoder,
     -- and the write lines by the writeback unit.
@@ -245,11 +255,14 @@ architecture behavioural of core is
             write_en : in std_logic;
             read_data : out std_logic_vector (REGISTER_WIDTH - 1 downto 0);
             op_width : in natural range 1 to 4;
+            read_en : in std_logic;
 
             io_hit : out std_logic;
             switches : in std_logic_vector (15 downto 0);
             sevenseg_value : out std_logic_vector (15 downto 0);
-            leds : out std_logic_vector (15 downto 0)
+            leds : out std_logic_vector (15 downto 0);
+            uart_rx : in std_logic;
+            uart_tx : out std_logic
         );
     end component;
 
@@ -342,6 +355,8 @@ architecture behavioural of core is
             memory_read_unsigned : out std_logic;
             memory_write_data : out std_logic_vector (REGISTER_WIDTH - 1 downto 0);
             is_lui : in std_logic;
+
+            -- coprocessor definition in 
             coproc_en_in : in std_logic;
             coproc_op_in : in funct3_t;
             coproc_en : out std_logic;
@@ -394,6 +409,7 @@ architecture behavioural of core is
         );
     end component;
 
+    -- coprocessor component
     component coprocessor is
         port (
             clk : in std_logic;
@@ -404,7 +420,7 @@ architecture behavioural of core is
             src_b : in std_logic_vector (REGISTER_WIDTH - 1 downto 0);
             dest : in std_logic_vector (REGISTER_WIDTH - 1 downto 0);
             mem_addr : out std_logic_vector (REGISTER_WIDTH - 1 downto 0);
-            mem_read_data : in std_logic_vector (7 downto 0);
+            mem_read_data : in  std_logic_vector (7 downto 0);
             mem_write_en : out std_logic;
             mem_write_data : out std_logic_vector (7 downto 0);
             busy : out std_logic
@@ -414,8 +430,8 @@ begin
     pc_proc: process (clk, rst) begin
         if rst = '1' then
             pc <= RESET_VECTOR;
-        elsif rising_edge(clk) and clk_en='1' then
-            if not ((?? branch_stall) or ((?? memory_read_active) and (?? memory_imem_active)) or (?? pipeline_memory_stall)) then
+        elsif rising_edge(clk) then
+            if not ((branch_stall = '1') or ((memory_read_active = '1') and (memory_imem_active = '1')) or (dmem_stall_latch = '1') or (pipeline_memory_stall = '1')) then
                 if take_branch then
                     -- While this should be a case statement to explicitly fail a simulation
                     -- if it maps to anything outside this type, this may cause a synthesizer
@@ -502,7 +518,7 @@ begin
     );
 
     operand_1_mux: process (operand_1_hazard, id_ex_reg.operand_1, operand_1_override_val) begin
-        if ?? operand_1_hazard then
+        if operand_1_hazard = '1' then
             effective_operand_1 <= operand_1_override_val;
         else
             effective_operand_1 <= id_ex_reg.operand_1;
@@ -510,7 +526,7 @@ begin
     end process;
 
     operand_2_mux: process (operand_2_hazard, id_ex_reg.operand_2, operand_2_override_val) begin
-        if ?? operand_2_hazard then
+        if operand_2_hazard = '1' then
             effective_operand_2 <= operand_2_override_val;
         else
             effective_operand_2 <= id_ex_reg.operand_2;
@@ -518,7 +534,7 @@ begin
     end process;
 
     mem_write_mux: process (mem_write_hazard, id_ex_reg.memory_write_data, mem_write_override_val) begin
-        if ?? mem_write_hazard then
+        if mem_write_hazard = '1' then
             effective_mem_write <= mem_write_override_val;
         else
             effective_mem_write <= id_ex_reg.memory_write_data;
@@ -528,7 +544,7 @@ begin
     memory_io_interconnect_inst: memory_io_interconnect port map (
         core_addr => memory_stage_addr,
         core_write_data => memory_stage_write_data,
-        core_write_en => memory_stage_write_en and clk_en,
+        core_write_en => memory_stage_write_en,
         core_write_width => memory_stage_write_width,
         core_read_data => memory_stage_data,
         core_valid => memory_stage_valid,
@@ -561,10 +577,13 @@ begin
         write_en => io_write_en,
         read_data => io_data,
         op_width => memory_stage_write_width,
+        read_en => memory_read_active,
         io_hit => io_hit,
         switches => sw,
         sevenseg_value => display_register,
-        leds => led
+        leds => led,
+        uart_rx => uart_rx,
+        uart_tx => uart_tx
     );
 
     bus_arbiter_inst: bus_arbiter port map (
@@ -635,17 +654,19 @@ begin
     );
 
     fetch_out_validity_mux: process (fetch_validity_candidate, take_branch, branch_stall, memory_imem_active, memory_read_active) begin
-        if take_branch or (?? branch_stall) or ((?? memory_imem_active) and (?? memory_read_active)) then
+        if take_branch or (branch_stall = '1') or ((memory_imem_active = '1') and (memory_read_active = '1')) then
             if_id_out.valid <= '0';
         else
             if_id_out.valid <= fetch_validity_candidate;
         end if;
     end process;
 
-    fetch_clock: process (rst, clk, if_id_out, pipeline_memory_stall, branch_stall) begin
+    fetch_clock: process (rst, clk, if_id_out, dmem_stall_latch, branch_stall) begin
         if rst = '1' then
             if_id_reg.valid <= '0';
-        elsif rising_edge(clk) and clk_en='1' and not (?? branch_stall) and not (?? pipeline_memory_stall) then
+            if_id_reg.instruction <= (others => '0');
+            if_id_reg.instruction_pc <= (others => '0');
+        elsif rising_edge(clk) and (branch_stall = '0') and (dmem_stall_latch = '0') and (pipeline_memory_stall = '0') then
             if_id_reg <= if_id_out;
         end if;
     end process;
@@ -692,17 +713,34 @@ begin
     id_ex_out.instr_pc <= if_id_reg.instruction_pc;
 
     decode_out_validity_mux: process (decode_validity_candidate, branch_stall) begin
-        if (?? branch_stall) then
+        if (branch_stall = '1') then
             id_ex_out.valid <= '0';
         else
             id_ex_out.valid <= decode_validity_candidate;
         end if;
     end process;
 
-    decode_clock: process (rst, clk, id_ex_out, pipeline_memory_stall) begin
+    decode_clock: process (rst, clk, id_ex_out, dmem_stall_latch) begin
         if rst = '1' then
             id_ex_reg.valid <= '0';
-        elsif rising_edge(clk) and clk_en='1' and not (?? pipeline_memory_stall) then
+            id_ex_reg.opcode_type <= R;
+            id_ex_reg.operand_1 <= (others => '0');
+            id_ex_reg.operand_2 <= (others => '0');
+            id_ex_reg.operand_1_addr <= 0;
+            id_ex_reg.operand_2_addr <= 0;
+            id_ex_reg.mem_write_addr <= 0;
+            id_ex_reg.register_write_en <= '0';
+            id_ex_reg.alu_op <= "000";
+            id_ex_reg.alu_sub_op <= "0000000";
+            id_ex_reg.register_write_addr <= 0;
+            id_ex_reg.register_write_src <= ALU;
+            id_ex_reg.instr_pc <= (others => '0');
+            id_ex_reg.memory_write_en <= '0';
+            id_ex_reg.memory_op_width <= BYTE;
+            id_ex_reg.memory_read_unsigned <= '0';
+            id_ex_reg.memory_write_data <= (others => '0');
+            id_ex_reg.is_lui <= '0';
+        elsif rising_edge(clk) and (dmem_stall_latch = '0') and (pipeline_memory_stall = '0') then
             id_ex_reg <= id_ex_out;
         end if;
     end process;
@@ -733,6 +771,8 @@ begin
         memory_read_unsigned => ex_mem_out.memory_read_unsigned,
         memory_write_data => ex_mem_out.memory_write_data,
         is_lui => id_ex_reg.is_lui,
+
+        --coprocessor ports
         coproc_en_in => id_ex_reg.coproc_en,
         coproc_op_in => id_ex_reg.coproc_op,
         coproc_en => ex_mem_out.coproc_en,
@@ -740,10 +780,18 @@ begin
         coproc_src_a => ex_mem_out.coproc_src_a
     );
 
-    execute_clock: process (rst, clk, ex_mem_out, pipeline_memory_stall) begin
+    execute_clock: process (rst, clk, ex_mem_out, dmem_stall_latch) begin
         if rst = '1' then
             ex_mem_reg.valid <= '0';
-        elsif rising_edge(clk) and clk_en='1' and not (?? pipeline_memory_stall) then
+            ex_mem_reg.register_write_value <= (others => '0');
+            ex_mem_reg.register_write_en <= '0';
+            ex_mem_reg.register_write_src <= ALU;
+            ex_mem_reg.register_write_addr <= 0;
+            ex_mem_reg.memory_write_en <= '0';
+            ex_mem_reg.memory_op_width <= BYTE;
+            ex_mem_reg.memory_read_unsigned <= '0';
+            ex_mem_reg.memory_write_data <= (others => '0');
+        elsif rising_edge(clk) and (dmem_stall_latch = '0') and (pipeline_memory_stall = '0') then
             ex_mem_reg <= ex_mem_out;
         end if;
     end process;
@@ -778,7 +826,7 @@ begin
     );
 
     memory_validity_mux: process (pipeline_memory_stall, memory_validity_candidate) begin
-        if (?? pipeline_memory_stall) then
+        if (pipeline_memory_stall = '1') then
             mem_wb_out.valid <= '0';
         else
             mem_wb_out.valid <= memory_validity_candidate;
@@ -788,11 +836,16 @@ begin
     memory_clock: process (rst, clk, mem_wb_out, pipeline_memory_stall) begin
         if rst = '1' then
             mem_wb_reg.valid <= '0';
+            mem_wb_reg.register_write_value <= (others => '0');
+            mem_wb_reg.register_write_src <= ALU;
+            mem_wb_reg.register_write_en <= '0';
+            mem_wb_reg.memory_write_value <= (others => '0');
+            mem_wb_reg.register_write_addr <= 0;
         -- TODO there's an annoying race here where if a write to a register clears
         -- writeback while an ALU instruction using that register is waiting in EX,
         -- the stale value read by decode gets used as the forwarding unit will shut
         -- off. Gating this on the stall latch is a bodge, but a functional one.
-        elsif rising_edge(clk) and clk_en='1' and not (?? pipeline_memory_stall) then
+        elsif rising_edge(clk) and (pipeline_memory_stall = '0') then
             mem_wb_reg <= mem_wb_out;
         end if;
     end process;

@@ -40,6 +40,9 @@ package implementation is
     constant IO_SEGOUT_LED_HI : std_logic_vector(REGISTER_WIDTH - 1 downto 0) := X"00004004";
     constant IO_SEGOUT_SW_LO : std_logic_vector(REGISTER_WIDTH - 1 downto 0) := X"00004005";
     constant IO_SEGOUT_SW_HI : std_logic_vector(REGISTER_WIDTH - 1 downto 0) := X"00004006";
+    constant IO_UART_TX : std_logic_vector(REGISTER_WIDTH - 1 downto 0) := X"00004007";
+    constant IO_UART_RX : std_logic_vector(REGISTER_WIDTH - 1 downto 0) := X"00004008";
+    constant IO_UART_CTRL : std_logic_vector(REGISTER_WIDTH - 1 downto 0) := X"00004009";
 
     -- Instruction array.
     type instructions_t is array (natural range <>) of std_logic_vector(31 downto 0);
@@ -98,6 +101,8 @@ package implementation is
         memory_read_unsigned : std_logic;
         memory_write_data : std_logic_vector (REGISTER_WIDTH - 1 downto 0);
         is_lui : std_logic;
+
+        --COPROCESSOR CONTROL SIGNAL / OP CODE
         coproc_en : std_logic;
         coproc_op : funct3_t;
     end record;
@@ -112,9 +117,11 @@ package implementation is
         memory_op_width : memory_op_width_t;
         memory_read_unsigned : std_logic;
         memory_write_data : std_logic_vector (REGISTER_WIDTH - 1 downto 0);
+
+        --COPROCESSOR CONTROL SIGNAL / OP CODE / rs1 address
         coproc_en : std_logic;
         coproc_op : funct3_t;
-        coproc_src_a : std_logic_vector (REGISTER_WIDTH - 1 downto 0);
+        coproc_src_a : std_logic_vector (REGISTER_WIDTH - 1 downto 0); 
     end record;
 
     type mem_wb_reg_t is record

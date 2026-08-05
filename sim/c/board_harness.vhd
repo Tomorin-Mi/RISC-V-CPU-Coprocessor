@@ -51,7 +51,7 @@ architecture tb of board_harness_tb is
     signal seg : std_logic_vector (6 downto 0);
     signal dp : std_logic;
     signal an : std_logic_vector (3 downto 0);
-    signal RsRx : std_logic := '1';
+    signal RsRx : std_logic;
     signal RsTx : std_logic;
 begin
     clock_proc: process begin

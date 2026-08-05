@@ -36,7 +36,9 @@ architecture tb of control_flow_tb is
             data_mem_write_width : out natural range 1 to 4;
             sw : in std_logic_vector (15 downto 0);
             led : out std_logic_vector (15 downto 0);
-            display_register : out std_logic_vector (15 downto 0)
+            display_register : out std_logic_vector (15 downto 0);
+            uart_rx : in std_logic;
+            uart_tx : out std_logic
         );
     end component;
 
@@ -157,7 +159,9 @@ begin
         data_mem_write_width => dmem_write_width,
         sw => sw,
         led => led,
-        display_register => display_register
+        display_register => display_register,
+        uart_rx => '1',
+        uart_tx => open
     );
 
     -- We will continue to use this for introspection. Later tests should not do this.

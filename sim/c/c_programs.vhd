@@ -42,7 +42,9 @@ architecture tb of c_program_tb is
             data_mem_write_width : out natural range 1 to 4;
             sw : in std_logic_vector (15 downto 0);
             led : out std_logic_vector (15 downto 0);
-            display_register : out std_logic_vector (15 downto 0)
+            display_register : out std_logic_vector (15 downto 0);
+            uart_rx : in std_logic;
+            uart_tx : out std_logic
         );
     end component;
 
@@ -112,6 +114,10 @@ begin
     begin
         valid := '1' when unsigned(imem_addr(REGISTER_WIDTH - 2 downto 0)) <= INSTR_MEMORY_SIZE - 4 else '0';
         imem_valid <= valid;
+
+        if imem_addr(31) /= '1' then
+            assert (?? rst) report "imem addr out of range: " & to_string(imem_addr) severity error;
+        end if;
 
         if ?? valid then
             base_idx := to_integer(unsigned(imem_addr(REGISTER_WIDTH - 2 downto 0)));
@@ -194,7 +200,9 @@ begin
         data_mem_write_width => dmem_write_width,
         sw => sw,
         led => led,
-        display_register => display_register
+        display_register => display_register,
+        uart_rx => '1',
+        uart_tx => open
     );
 
     -- We will continue to use this for introspection. Later tests should not do this.

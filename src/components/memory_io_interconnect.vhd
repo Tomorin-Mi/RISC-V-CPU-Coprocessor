@@ -72,8 +72,8 @@ begin
 
     -- Write enable signals are conditional on that region actually being
     -- targetted. Reads from random addresses above are mostly inconsequential.
-    dmem_write_en <= '1' when (?? core_write_en) and addr_range = DMEM else '0';
-    io_write_en <= '1' when (?? core_write_en) and addr_range = IO else '0';
+    dmem_write_en <= '1' when (core_write_en = '1') and addr_range = DMEM else '0';
+    io_write_en <= '1' when (core_write_en = '1') and addr_range = IO else '0';
 
     process (all) begin
         if unsigned(core_addr) < unsigned(IO_BASE) then

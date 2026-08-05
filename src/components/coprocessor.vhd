@@ -1,6 +1,5 @@
--- Fixed-width vector accelerator for SensorBench.
--- Reads are deliberately split into request and capture states so this unit
--- works with the registered-output board_data_memory BRAM.
+-- This file implements a vector coprocessor with fucntions VADD / VSCALE / VCLIP
+-- on fixed 64 element, 8 bit vectors stored in shared DMEM
 
 library ieee;
 use ieee.std_logic_1164.all;
@@ -12,67 +11,54 @@ use work.assignment.all;
 
 entity coprocessor is
     port (
-        clk : in std_logic;
-        rst : in std_logic;
-        en : in std_logic;
-        op : in funct3_t;
-        src_a : in std_logic_vector (REGISTER_WIDTH - 1 downto 0);
-        src_b : in std_logic_vector (REGISTER_WIDTH - 1 downto 0);
-        dest : in std_logic_vector (REGISTER_WIDTH - 1 downto 0);
-        mem_addr : out std_logic_vector (REGISTER_WIDTH - 1 downto 0);
-        mem_read_data : in std_logic_vector (7 downto 0);
-        mem_write_en : out std_logic;
-        mem_write_data : out std_logic_vector (7 downto 0);
-        busy : out std_logic
+      clk :  in std_logic;
+      rst : in std_logic;
+
+      en : in std_logic;
+      op : in funct3_t;
+      src_a : in std_logic_vector (REGISTER_WIDTH - 1 downto 0);
+      src_b : in std_logic_vector (REGISTER_WIDTH - 1 downto 0);
+      dest : in std_logic_vector (REGISTER_WIDTH - 1 downto 0);
+
+      mem_addr : out std_logic_vector (REGISTER_WIDTH - 1 downto 0);
+      mem_read_data : in std_logic_vector (7 downto 0);
+      mem_write_en : out std_logic;
+      mem_write_data : out std_logic_vector (7 downto 0);
+
+      busy : out std_logic
     );
 end entity;
 
 architecture rtl of coprocessor is
-    type state_t is (
-        IDLE,
-        CLEAR_STATUS,
-        READ_A_REQUEST,
-        READ_A_CAPTURE,
-        READ_B_REQUEST,
-        READ_B_CAPTURE,
-        WRITE_BACK,
-        ADVANCE,
-        WRITE_STATUS
-    );
+    constant VECTOR_LEN : positive := 64;
+
+    type state_t is (IDLE, READ_A, READ_B, WRITE_BACK, ADVANCE);
     signal state : state_t := IDLE;
-    signal index : natural range 0 to COPROC_VECTOR_LEN - 1 := 0;
-    signal latched_op : funct3_t := OP_VADD;
-    signal latched_src_a : std_logic_vector (REGISTER_WIDTH - 1 downto 0) := (others => '0');
-    signal latched_src_b : std_logic_vector (REGISTER_WIDTH - 1 downto 0) := (others => '0');
-    signal latched_dest : std_logic_vector (REGISTER_WIDTH - 1 downto 0) := (others => '0');
-    signal element_a : std_logic_vector (7 downto 0) := (others => '0');
-    signal element_b : std_logic_vector (7 downto 0) := (others => '0');
-    signal result : std_logic_vector (7 downto 0) := (others => '0');
+    signal index : natural range 0 to VECTOR_LEN - 1 := 0;
+
+    signal latched_op : funct3_t;
+    signal latched_src_a : std_logic_vector (REGISTER_WIDTH - 1 downto 0);
+    signal latched_src_b : std_logic_vector (REGISTER_WIDTH - 1 downto 0);
+    signal latched_dest : std_logic_vector (REGISTER_WIDTH - 1 downto 0);
+
+    signal element_a, element_b, result : std_logic_vector (7 downto 0);
 begin
     busy <= '0' when state = IDLE else '1';
-    mem_write_en <= '1'
-        when state = CLEAR_STATUS or state = WRITE_BACK or state = WRITE_STATUS
-        else '0';
-    mem_write_data <= result when state = WRITE_BACK
-        else X"00" when state = CLEAR_STATUS
-        else X"01";
 
-    address_mux: process (all) begin
+    mem_write_en <= '1' when state = WRITE_BACK else '0';
+    
+    mem_write_data <= result;
+
+    process (state, latched_src_a, latched_src_b, latched_dest, index) begin
         case state is
-            when READ_A_REQUEST | READ_A_CAPTURE =>
-                mem_addr <= std_logic_vector(unsigned(latched_src_a) + index);
-            when READ_B_REQUEST | READ_B_CAPTURE =>
-                mem_addr <= std_logic_vector(unsigned(latched_src_b) + index);
-            when WRITE_BACK =>
-                mem_addr <= std_logic_vector(unsigned(latched_dest) + index);
-            when CLEAR_STATUS | WRITE_STATUS =>
-                mem_addr <= COPROC_STATUS_ADDR;
-            when others =>
-                mem_addr <= COPROC_STATUS_ADDR;
+            when READ_A => mem_addr <= std_logic_vector(unsigned(latched_src_a) + index);
+            when READ_B => mem_addr <= std_logic_vector(unsigned(latched_src_b) + index);
+            when WRITE_BACK => mem_addr <= std_logic_vector(unsigned(latched_dest) + index);
+            when others => mem_addr <= (others => '0');
         end case;
     end process;
 
-    result_mux: process (all)
+    process (latched_op, element_a, element_b)
         variable product : unsigned(15 downto 0);
     begin
         case latched_op is
@@ -92,64 +78,81 @@ begin
         end case;
     end process;
 
-    state_machine: process (clk, rst) begin
+    operand_dereference: process (state, element_a, element_b, mem_read_data, latched_op, latched_src_b) begin
+        -- Operand A gets assigned during READ_B if we're doing a VADD, else during writeback.
+        if state = READ_B and latched_op = OP_VADD then
+            element_a <= mem_read_data;
+        elsif state = WRITE_BACK and latched_op /= OP_VADD then
+            element_a <= mem_read_data;
+        else
+            -- Avoid an annoying warning from Vivado
+            element_a <= element_a;
+        end if;
+
+        -- Operand B is either a constant or is assigned during WRITEBACK.
+        case latched_op is
+            when OP_VADD =>
+                if state = WRITE_BACK then
+                    element_b <= mem_read_data;
+                else
+                    element_b <= element_b;
+                end if;
+            
+            when OP_VSCALE =>
+                element_b <= latched_src_b(7 downto 0);
+            
+            when OP_VCLIP =>
+                element_b <= (others => '0');
+            
+            when others =>
+                element_b <= (others => '0');
+        end case;
+    end process;
+
+    process (clk, rst) begin
         if rst = '1' then
             state <= IDLE;
             index <= 0;
-            latched_op <= OP_VADD;
             latched_src_a <= (others => '0');
             latched_src_b <= (others => '0');
+            latched_op <= OP_VADD;
             latched_dest <= (others => '0');
-            element_a <= (others => '0');
-            element_b <= (others => '0');
         elsif rising_edge(clk) then
-            assert not (state /= IDLE and en = '1')
-                report "Coprocessor received a request while busy"
-                severity failure;
-
             case state is
                 when IDLE =>
                     if en = '1' then
-                        assert op = OP_VADD or op = OP_VSCALE or op = OP_VCLIP
-                            report "Coprocessor received an illegal operation"
-                            severity failure;
                         latched_op <= op;
                         latched_src_a <= src_a;
                         latched_src_b <= src_b;
                         latched_dest <= dest;
-                        state <= CLEAR_STATUS;
+                        index <= 0;
+                        state <= READ_A;
                     end if;
-                when CLEAR_STATUS =>
-                    index <= 0;
-                    state <= READ_A_REQUEST;
-                when READ_A_REQUEST =>
-                    state <= READ_A_CAPTURE;
-                when READ_A_CAPTURE =>
-                    element_a <= mem_read_data;
+                  
+                when READ_A =>
                     if latched_op = OP_VSCALE then
-                        element_b <= latched_src_b(7 downto 0);
                         state <= WRITE_BACK;
                     elsif latched_op = OP_VCLIP then
                         state <= WRITE_BACK;
-                    else
-                        state <= READ_B_REQUEST;
+                    else 
+                        state <= READ_B;
                     end if;
-                when READ_B_REQUEST =>
-                    state <= READ_B_CAPTURE;
-                when READ_B_CAPTURE =>
-                    element_b <= mem_read_data;
+                  
+                when READ_B =>
+                    -- The data line should now have element A on it.
                     state <= WRITE_BACK;
+                
                 when WRITE_BACK =>
+                    -- Both are now latched, compute and write on this cycle.
                     state <= ADVANCE;
+                
                 when ADVANCE =>
-                    if index = COPROC_VECTOR_LEN - 1 then
-                        state <= WRITE_STATUS;
+                    if index = VECTOR_LEN - 1 then
+                        state <= IDLE;
                     else
                         index <= index + 1;
-                        state <= READ_A_REQUEST;
+                        state <= READ_A;
                     end if;
-                when WRITE_STATUS =>
-                    state <= IDLE;
             end case;
         end if;
     end process;

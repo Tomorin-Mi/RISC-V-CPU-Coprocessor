@@ -38,9 +38,9 @@ begin
     reader_2_active <= reader_2_en;
 
     bus_arbiter_proc: process (all) begin
-        if (?? reader_2_en) then
+        if (reader_2_en = '1') then
             effective_addr <= reader_2_addr;
-        elsif not (?? reader_1_en) then
+        elsif (reader_1_en = '0') then
             effective_addr <= (others => '0');
         else
             effective_addr <= reader_1_addr;

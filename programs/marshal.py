@@ -37,7 +37,7 @@ SIM_TEST_MAPPINGS = [
 
 SYNTH_MAPPING = {
     "token": "SYNTH_IMEM_INIT",
-    "program_imem_path": "programs/synth/sensor_benchmark/sensor_benchmark_coproc.bin"
+    "program_imem_path": "programs/synth/bench_no_coproc/boot.bin"
 }
 
 def perform_binary_substitution(target_file_path: str, test_token: str, binary_file_path: str) -> int:

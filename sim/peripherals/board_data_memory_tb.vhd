@@ -27,7 +27,6 @@ architecture tb of board_data_memory_tb is
         port (
             clk : in std_logic;
             rst : in std_logic;
-            clk_en : in std_logic := '1';
             instr_mem_addr : out std_logic_vector (REGISTER_WIDTH - 1 downto 0);
             instr_mem_data : in std_logic_vector (INSTRUCTION_WIDTH - 1 downto 0);
             instr_mem_valid : in std_logic;
@@ -41,7 +40,9 @@ architecture tb of board_data_memory_tb is
             -- aforementioned.
             sw : in std_logic_vector (15 downto 0);
             led : out std_logic_vector (15 downto 0);
-            display_register : out std_logic_vector (15 downto 0)
+            display_register : out std_logic_vector (15 downto 0);
+            uart_rx : in std_logic;
+            uart_tx : out std_logic
         );
     end component;
 
@@ -51,7 +52,6 @@ architecture tb of board_data_memory_tb is
         );
         port (
             clk : in std_logic;
-            rst : in std_logic;
             addr : in std_logic_vector (REGISTER_WIDTH - 1 downto 0);
             read_data : out std_logic_vector (REGISTER_WIDTH - 1 downto 0);
             read_data_valid : out std_logic;
@@ -125,7 +125,6 @@ begin
     uut: core port map (
         clk => clk,
         rst => rst,
-        clk_en => '1',
         instr_mem_addr => instr_mem_addr,
         instr_mem_data => instr_mem_data,
         instr_mem_valid => instr_mem_valid,
@@ -137,14 +136,15 @@ begin
         data_mem_write_width => data_mem_write_width,
         sw => sw,
         led => led,
-        display_register => display_register
+        display_register => display_register,
+        uart_rx => '1',
+        uart_tx => open
     );
 
     board_data_memory_inst: board_data_memory generic map (
         memory_size => DATA_MEMORY_SIZE
     ) port map (
         clk => clk,
-        rst => rst,
         addr => data_mem_addr,
         read_data => data_mem_data,
         read_data_valid => data_mem_valid,

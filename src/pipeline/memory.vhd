@@ -61,7 +61,7 @@ begin
     register_write_src <= register_write_src_in;
     register_write_value <= register_write_value_in;
     register_write_addr <= register_write_addr_in;
-    valid <= '1' when (?? valid_in) and (register_write_src /= MEM or (?? data_mem_valid)) else '0';
+    valid <= '1' when (valid_in = '1') and (register_write_src /= MEM or (data_mem_valid = '1')) else '0';
 
     -- For now, this is combinational to data memory. Eventually though,
     -- this will get complicated once we can no longer assume each of these
@@ -70,7 +70,7 @@ begin
     data_mem_write_en <= memory_write_en and valid_in;
 
     -- It's valid, and coming from memory, hence the read actually matters.
-    read_operation_active <= '1' when (?? valid_in) and register_write_src = MEM and (?? register_write_en) else '0';
+    read_operation_active <= '1' when (valid_in = '1') and register_write_src = MEM and (register_write_en = '1') else '0';
 
     process (memory_write_data, memory_operation_width) is
     begin
@@ -78,9 +78,14 @@ begin
             when WORD =>
                 data_mem_write_data <= swap_endianess(memory_write_data);
             when HALFWORD =>
+                data_mem_write_data(31 downto 16) <= (others => '0');
                 data_mem_write_data(15 downto 0) <= swap_endianess(memory_write_data(15 downto 0));
             when BYTE =>
+                data_mem_write_data(31 downto 8) <= (others => '0');
                 data_mem_write_data(7 downto 0) <= memory_write_data(7 downto 0);
+            when others =>
+                -- Not possible - here to placate Vivado.
+                data_mem_write_data <= (others => '0');
         end case;
     end process;
 
@@ -93,12 +98,13 @@ begin
             when BYTE =>
                 data_mem_write_width <= 1;
             when others =>
+                data_mem_write_width <= 1;
                 report "Memory operation width translator encountered illegal width value" severity error;
         end case;
     end process;
     
     process (memory_read_unsigned, data_mem_data, memory_operation_width) begin
-        if not (?? memory_read_unsigned) then
+        if not (memory_read_unsigned = '1') then
             case memory_operation_width is
                 when WORD =>
                     -- No sign extension required.

@@ -21,7 +21,6 @@ entity board_data_memory is
     );
     port (
         clk : in std_logic;
-        rst : in std_logic;
         addr : in std_logic_vector (REGISTER_WIDTH - 1 downto 0);
         read_data : out std_logic_vector (REGISTER_WIDTH - 1 downto 0);
         read_data_valid : out std_logic;
@@ -60,13 +59,13 @@ begin
         dmem_proc: process (all) begin
             if rising_edge(clk) then
                 if bank_we(i) then
-                    bank(to_integer(unsigned(bank_addrs(i)))) <= bank_write_data(i);
+                    bank(to_integer(unsigned(bank_addrs(i))) mod BANK_SIZE) <= bank_write_data(i);
                 end if;
 
                 assert false report "DMEM indexing bank " & to_string(i) & " at index " & to_string(bank_addrs(i)) & ", Given " & to_string(addr) & " and validity " & to_string(within_range) severity warning;
 
                 if within_range then
-                    bank_data(i) <= bank(to_integer(unsigned(bank_addrs(i))));
+                    bank_data(i) <= bank(to_integer(unsigned(bank_addrs(i))) mod BANK_SIZE);
                 else
                     bank_data(i) <= (others => '0');
                 end if;
@@ -76,11 +75,7 @@ begin
 
     bank_base_addr <= ("0000" & unsigned(addr(REGISTER_WIDTH - 5 downto 2)));
     offset <= to_integer(unsigned(addr(1 downto 0)));
-    -- The final valid byte is MEMORY_START + memory_size - 1. Check the
-    -- complete transfer using an exclusive upper bound; accepting the exact
-    -- end address previously produced a BRAM bank index one past its limit.
-    within_range <= unsigned(MEMORY_START) <= unsigned(addr) and
-        unsigned(addr) + (write_width - 1) < (unsigned(MEMORY_START) + memory_size);
+    within_range <= unsigned(MEMORY_START) <= unsigned(addr) and unsigned(addr) - (write_width - 1) <= (unsigned(MEMORY_START) + memory_size);
 
     read_data_valid <= '1' when within_range else '0';
 
@@ -91,7 +86,7 @@ begin
         for i in 0 to 3 loop
             input_slot := (i - offset + 4) mod 4;
             if input_slot < write_width then
-                bank_we(i) <= input_slot < write_width and write_en = '1' and within_range;
+                bank_we(i) <= input_slot < write_width and write_en = '1';
                 bank_write_data(i) <= write_data(8 * (write_width - 1 - input_slot) + 7 downto 8 * (write_width - 1 - input_slot));
             else
                 bank_we(i) <= false;

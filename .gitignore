@@ -19,3 +19,8 @@ programs/*/*/*.elf
 programs/*/*/*.disasm
 programs/*/*/sensor_benchmark_host_cpu
 programs/*/*/sensor_benchmark_host_coproc
+
+# Wave configurations for Vivado simulations. We don't want to commit these
+# since they're typically based on whatever the particular developer was
+# debugging at that time.
+*.wcfg

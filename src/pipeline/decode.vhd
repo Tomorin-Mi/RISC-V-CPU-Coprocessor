@@ -55,6 +55,8 @@ entity decode is
         branch_vector : out std_logic_vector (REGISTER_WIDTH - 1 downto 0);
         branch_vector_abs : out branch_vector_t;
         is_lui : out std_logic;
+
+        -- coprocessor ports
         coproc_en : out std_logic;
         coproc_op : out funct3_t
     );
@@ -82,7 +84,7 @@ begin
     operand_1_addr <= to_integer(unsigned(get_rs1(instr)));
     operand_2_addr <= to_integer(unsigned(get_rs2(instr)));
     register_write_addr <= to_integer(unsigned(get_rd(instr)));
-    take_branch <= branch_cond and (?? valid_in);
+    take_branch <= branch_cond and (valid_in = '1');
     branch_vector_abs <= ABSOLUTE when get_opcode(instr) = OP_JALR else RELATIVE;
     memory_read_unsigned <= get_funct3(instr)(2);
     memory_write_en <= '1' when get_opcode(instr) = OP_STORE else '0';
@@ -118,13 +120,13 @@ begin
         branch_comparator_operand_2_override_val,
         operand_2
     ) begin
-        if (?? branch_comparator_operand_1_override) then
+        if (branch_comparator_operand_1_override = '1') then
             bc_effective_operand_1 <= branch_comparator_operand_1_override_val;
         else
             bc_effective_operand_1 <= operand_1;
         end if;
 
-        if (?? branch_comparator_operand_2_override) then
+        if (branch_comparator_operand_2_override = '1') then
             bc_effective_operand_2 <= branch_comparator_operand_2_override_val;
         else
             bc_effective_operand_2 <= operand_2;
@@ -147,6 +149,9 @@ begin
         register_write_en <= '0';
         coproc_en <= '0';
         coproc_op <= OP_VADD;
+
+        -- coprocessor addition
+        coproc_en <= '0';
 
         case get_opcode(instr) is
             when OP_REG =>

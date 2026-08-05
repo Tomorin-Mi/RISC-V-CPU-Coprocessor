@@ -68,14 +68,14 @@ begin
         wb_register_mem_write_val,
         ex_operand_1_addr
     ) begin
-        if (?? mem_valid) and (?? operand_1_relevant) and (?? mem_register_write_en) and mem_register_write_addr = ex_operand_1_addr and mem_register_write_addr /= 0 then
+        if (mem_valid = '1') and (operand_1_relevant = '1') and (mem_register_write_en = '1') and mem_register_write_addr = ex_operand_1_addr and mem_register_write_addr /= 0 then
             operand_1_hazard <= '1';
             if mem_register_write_src = ALU then
                 operand_1_override_val <= mem_register_alu_write_val;
             else
                 operand_1_override_val <= mem_register_mem_write_val;
             end if;
-        elsif (?? wb_valid) and (?? operand_1_relevant) and (?? wb_register_write_en) and wb_register_write_addr = ex_operand_1_addr and wb_register_write_addr /= 0 then
+        elsif (wb_valid = '1') and (operand_1_relevant = '1') and (wb_register_write_en = '1') and wb_register_write_addr = ex_operand_1_addr and wb_register_write_addr /= 0 then
             operand_1_hazard <= '1';
             if wb_register_write_src = ALU then
                 operand_1_override_val <= wb_register_alu_write_val;
@@ -107,14 +107,14 @@ begin
         wb_register_mem_write_val,
         ex_operand_2_addr
     ) begin
-        if (?? mem_valid) and (?? operand_2_relevant) and (?? mem_register_write_en) and mem_register_write_addr = ex_operand_2_addr and mem_register_write_addr /= 0 then
+        if (mem_valid = '1') and (operand_2_relevant = '1') and (mem_register_write_en = '1') and mem_register_write_addr = ex_operand_2_addr and mem_register_write_addr /= 0 then
             operand_2_hazard <= '1';
             if mem_register_write_src = ALU then
                 operand_2_override_val <= mem_register_alu_write_val;
             else
                 operand_2_override_val <= mem_register_mem_write_val;
             end if;
-        elsif (?? wb_valid) and (?? operand_2_relevant) and (?? wb_register_write_en) and wb_register_write_addr = ex_operand_2_addr and wb_register_write_addr /= 0 then
+        elsif (wb_valid = '1') and (operand_2_relevant = '1') and (wb_register_write_en = '1') and wb_register_write_addr = ex_operand_2_addr and wb_register_write_addr /= 0 then
             operand_2_hazard <= '1';
             if wb_register_write_src = ALU then
                 operand_2_override_val <= wb_register_alu_write_val;
@@ -144,14 +144,14 @@ begin
         mem_write_val_relevant,
         mem_write_addr
     ) begin
-        if (?? mem_valid) and (?? mem_write_val_relevant) and (?? mem_register_write_en) and mem_register_write_addr = mem_write_addr and mem_register_write_addr /= 0 then
+        if (mem_valid = '1') and (mem_write_val_relevant = '1') and (mem_register_write_en = '1') and mem_register_write_addr = mem_write_addr and mem_register_write_addr /= 0 then
             mem_write_hazard <= '1';
             if mem_register_write_src = ALU then
                 mem_write_hazard_override_val <= mem_register_alu_write_val;
             else
                 mem_write_hazard_override_val <= mem_register_mem_write_val;
             end if;
-        elsif (?? wb_valid) and (?? mem_write_val_relevant) and (?? wb_register_write_en) and wb_register_write_addr = mem_write_addr and wb_register_write_addr /= 0 then
+        elsif (wb_valid = '1') and (mem_write_val_relevant = '1') and (wb_register_write_en = '1') and wb_register_write_addr = mem_write_addr and wb_register_write_addr /= 0 then
             mem_write_hazard <= '1';
             if wb_register_write_src = ALU then
                 mem_write_hazard_override_val <= wb_register_alu_write_val;

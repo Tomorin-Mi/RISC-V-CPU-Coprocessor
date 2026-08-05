@@ -26,7 +26,7 @@ architecture rtl of uart is
     -- TODO don't hardcode this.
     constant BAUD : natural := 9600;
     -- This needs to be changed whenever the clock period gets changed.
-    constant FREQ : natural := 100_000_000;
+    constant FREQ : natural := 20_000_000;
 
     constant CLOCK_DIV_THRESH : natural := FREQ / BAUD;
 
@@ -57,8 +57,8 @@ architecture rtl of uart is
 begin
     tx <= tx_reg;
 
-    data_in_dequeue <= '1' when tx_state = IDLE and (?? data_avail) and not (?? rst) else '0';
-    data_out_enqueue <= '1' when rx_state = STOP and rx_idx = 1 and rx_clk_counter = CLOCK_DIV_THRESH - 1 and not (?? rst) else '0';
+    data_in_dequeue <= '1' when tx_state = IDLE and (data_avail = '1') and not (rst = '1') else '0';
+    data_out_enqueue <= '1' when rx_state = STOP and rx_idx = 1 and rx_clk_counter = CLOCK_DIV_THRESH - 1 and not (rst = '1') else '0';
     data_out <= rx_reg;
 
     -- Transmission is an FSM. We start in an IDLE state, holding the line high (allegedly a relic
@@ -85,7 +85,7 @@ begin
                         tx_clk_counter <= 0;
                         tx_idx <= 0;
 
-                        if (?? data_avail) then
+                        if (data_avail = '1') then
                             tx_state <= START;
                         end if;
 
