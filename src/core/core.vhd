@@ -262,7 +262,8 @@ architecture behavioural of core is
             sevenseg_value : out std_logic_vector (15 downto 0);
             leds : out std_logic_vector (15 downto 0);
             uart_rx : in std_logic;
-            uart_tx : out std_logic
+            uart_tx : out std_logic;
+            coproc_busy : in std_logic
         );
     end component;
 
@@ -583,7 +584,8 @@ begin
         sevenseg_value => display_register,
         leds => led,
         uart_rx => uart_rx,
-        uart_tx => uart_tx
+        uart_tx => uart_tx,
+        coproc_busy => coproc_busy
     );
 
     bus_arbiter_inst: bus_arbiter port map (
@@ -623,19 +625,19 @@ begin
     coproc_mem_read_data <= data_mem_data(31 downto 24);
 
     dmem_stall_proc: process (clk, rst) begin
-        if (?? rst) then
+        if (rst = '1') then
             dmem_stall_latch <= '0';
         elsif rising_edge(clk) then
-            if (?? coproc_busy) and (?? cpu_dmem_read_request) then
+            if (coproc_busy = '1') and (cpu_dmem_read_request = '1') then
                 -- Preserve the BRAM wait cycle for a CPU load queued behind
                 -- the coprocessor. Once ownership returns, one full clock is
                 -- still required before the registered read data is usable.
                 dmem_stall_latch <= '1';
-            elsif (?? dmem_stall_latch) then
+            elsif (dmem_stall_latch = '1') then
                 dmem_stall_latch <= '0';
             elsif
-                (?? ex_mem_out.valid) and
-                (?? ex_mem_out.register_write_en) and
+                (ex_mem_out.valid = '1') and
+                (ex_mem_out.register_write_en = '1') and
                 (ex_mem_out.register_write_src = MEM) and
                 (unsigned(MEMORY_START) <= unsigned(ex_mem_out.register_write_value) and unsigned(ex_mem_out.register_write_value) <= (unsigned(MEMORY_START) + MEMORY_SIZE)) then
                 dmem_stall_latch <= '1';

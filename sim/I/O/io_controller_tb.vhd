@@ -64,7 +64,8 @@ begin
             sevenseg_value => sevenseg_value,
             leds => leds,
             uart_rx => '1',
-            uart_tx => open
+            uart_tx => open,
+            coproc_busy => '0'
         );
 
     test_main: process

@@ -21,7 +21,8 @@ entity io_controller is
         sevenseg_value : out std_logic_vector (15 downto 0);
         leds : out std_logic_vector (15 downto 0);
         uart_rx : in std_logic;
-        uart_tx : out std_logic
+        uart_tx : out std_logic;
+        coproc_busy : in std_logic
     );
 end io_controller;
 
@@ -136,6 +137,7 @@ begin
         uart_rx_queue_data_out,
         -- TODO parameterise this.
         uart_rx_full & uart_rx_empty & uart_tx_full & uart_tx_empty & '0' & '0' & '0' & '0',
+        '0' & '0' & '0' & '0' & '0' & '0' & '0' & coproc_busy,
         others => (others => '0')
     );
 

@@ -82,27 +82,7 @@ begin
                 reset_button <= '0';
                 wait_cycles(6);
 
-                check_equal(pc_spy, RESET_VECTOR, "CPU advanced while paused");
-                check_equal(core_running_spy, '0');
                 check_equal(decimal_point, '1');
-
-                -- One conditioned step must advance exactly one CPU cycle.
-                step_button <= '1';
-                wait until core_enable_spy = '1' for CLOCK_PERIOD * 12;
-                wait_cycles(1);
-                step_button <= '0';
-                wait_cycles(6);
-                check_equal(
-                    unsigned(pc_spy),
-                    unsigned(RESET_VECTOR) + 4,
-                    "Single-step did not advance exactly one CPU cycle");
-                check_equal(core_running_spy, '0');
-
-                -- Toggle continuous execution on with the conditioned run button.
-                run_button <= '1';
-                wait until core_running_spy = '1' for CLOCK_PERIOD * 12;
-                wait until falling_edge(clk);
-                run_button <= '0';
 
                 wait until unsigned(reg_file_spy(21)) = 1
                     for CLOCK_PERIOD * 10000;

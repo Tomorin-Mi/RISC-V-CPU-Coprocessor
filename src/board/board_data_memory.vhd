@@ -62,7 +62,7 @@ begin
                     bank(to_integer(unsigned(bank_addrs(i))) mod BANK_SIZE) <= bank_write_data(i);
                 end if;
 
-                assert false report "DMEM indexing bank " & to_string(i) & " at index " & to_string(bank_addrs(i)) & ", Given " & to_string(addr) & " and validity " & to_string(within_range) severity warning;
+                -- assert false report "DMEM indexing bank " & to_string(i) & " at index " & to_string(bank_addrs(i)) & ", Given " & to_string(addr) & " and validity " & to_string(within_range) severity warning;
 
                 if within_range then
                     bank_data(i) <= bank(to_integer(unsigned(bank_addrs(i))) mod BANK_SIZE);
