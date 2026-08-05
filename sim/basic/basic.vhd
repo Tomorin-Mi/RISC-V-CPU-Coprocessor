@@ -53,7 +53,12 @@ architecture tb of introductory_tb is
             data_mem_valid : in std_logic;
             data_mem_write_en : out std_logic;
             data_mem_write_data : out std_logic_vector (REGISTER_WIDTH - 1 downto 0);
-            data_mem_write_width : out natural range 1 to 4
+            data_mem_write_width : out natural range 1 to 4;
+            sw : in std_logic_vector (15 downto 0);
+            led : out std_logic_vector (15 downto 0);
+            display_register : out std_logic_vector (15 downto 0);
+            uart_rx : in std_logic;
+            uart_tx : out std_logic
         );
     end component;
 
@@ -71,6 +76,10 @@ architecture tb of introductory_tb is
     signal dmem_write_en : std_logic;
     signal dmem_write_data : std_logic_vector (REGISTER_WIDTH - 1 downto 0);
     signal dmem_write_width : natural range 1 to 4;
+
+    signal sw : std_logic_vector (15 downto 0);
+    signal led : std_logic_vector (15 downto 0);
+    signal display_register : std_logic_vector (15 downto 0);
 
     -- Units of instructions
     constant INSTR_MEMORY_SIZE : natural := 64;
@@ -93,13 +102,21 @@ begin
 
     imem_proc: process (imem_addr, instr_mem_array)
         variable valid : std_logic := '0';
+        variable instruction_be : std_logic_vector(INSTRUCTION_WIDTH - 1 downto 0);
     begin
         valid := '1' when (0 <= unsigned(imem_addr(REGISTER_WIDTH - 2 downto 2)) and unsigned(imem_addr(REGISTER_WIDTH - 2 downto 2)) <= (INSTR_MEMORY_SIZE - 1)) else '0';
         -- imem_data <= emu_mem.get_memory((others => '0'));
         imem_valid <= valid;
 
         if ?? valid then
-            imem_data <= instr_mem_array(to_integer(unsigned(imem_addr(REGISTER_WIDTH - 2 downto 2))));
+            instruction_be := instr_mem_array(to_integer(unsigned(imem_addr(REGISTER_WIDTH - 2 downto 2))));
+
+            -- Swap endianess manually. We won't use the function to do this to avoid it simply testing that the endianess swapper is an involution
+            -- as opposed to actually checking if the processor is reading LE correctly.
+            imem_data(31 downto 24) <= instruction_be(7 downto 0);
+            imem_data(23 downto 16) <= instruction_be(15 downto 8);
+            imem_data(15 downto 8)  <= instruction_be(23 downto 16);
+            imem_data(7 downto 0)   <= instruction_be(31 downto 24);
         else
             imem_data <= (others => '0');
         end if;
@@ -115,15 +132,17 @@ begin
         -- just use it as a bit mask.
         aligned := (dmem_write_width = 1) or (dmem_write_width = 2 and dmem_addr(0) = '0') or (dmem_write_width = 4 and dmem_addr(1 downto 0) = "00");
 
-        if valid then
-            dmem_data(31 downto 24) <= data_mem_array(to_integer(unsigned(dmem_addr(REGISTER_WIDTH - 5 downto 0)) + 0));
-            dmem_data(23 downto 16) <= data_mem_array(to_integer(unsigned(dmem_addr(REGISTER_WIDTH - 5 downto 0)) + 1));
-            dmem_data(15 downto 8) <= data_mem_array(to_integer(unsigned(dmem_addr(REGISTER_WIDTH - 5 downto 0)) + 2));
-            dmem_data(7 downto 0) <= data_mem_array(to_integer(unsigned(dmem_addr(REGISTER_WIDTH - 5 downto 0)) + 3));
-            dmem_valid <= '1';
-        else
-            dmem_data <= (others => '0');
-            dmem_valid <= '0';
+        if rising_edge(clk) then
+            if valid then
+                dmem_data(31 downto 24) <= data_mem_array(to_integer(unsigned(dmem_addr(REGISTER_WIDTH - 5 downto 0)) + 0));
+                dmem_data(23 downto 16) <= data_mem_array(to_integer(unsigned(dmem_addr(REGISTER_WIDTH - 5 downto 0)) + 1));
+                dmem_data(15 downto 8) <= data_mem_array(to_integer(unsigned(dmem_addr(REGISTER_WIDTH - 5 downto 0)) + 2));
+                dmem_data(7 downto 0) <= data_mem_array(to_integer(unsigned(dmem_addr(REGISTER_WIDTH - 5 downto 0)) + 3));
+                dmem_valid <= '1';
+            else
+                dmem_data <= (others => '0');
+                dmem_valid <= '0';
+            end if;
         end if;
 
         if rst = '1' then
@@ -157,7 +176,12 @@ begin
         data_mem_valid => dmem_valid,
         data_mem_write_data => dmem_write_data,
         data_mem_write_en => dmem_write_en,
-        data_mem_write_width => dmem_write_width
+        data_mem_write_width => dmem_write_width,
+        sw => sw,
+        led => led,
+        display_register => display_register,
+        uart_rx => '1',
+        uart_tx => open
     );
 
     -- VHDL-2008 allows us to directly inspect the register file. This test bench should be the only
@@ -948,7 +972,7 @@ begin
 
                 rst <= '0';
 
-                wait until (?? << signal .introductory_tb.uut.mem_wb_reg : mem_wb_reg_t >>.register_write_en) and << signal .introductory_tb.uut.mem_wb_reg : mem_wb_reg_t >>.register_write_addr = 0 for CLOCK_PERIOD * 32;
+                wait until (?? << signal .introductory_tb.uut.mem_wb_reg : mem_wb_reg_t >>.register_write_en) and << signal .introductory_tb.uut.mem_wb_reg : mem_wb_reg_t >>.register_write_addr = 0 for CLOCK_PERIOD * 64;
 
                 wait until falling_edge(clk);
 

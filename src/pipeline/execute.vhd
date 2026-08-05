@@ -135,7 +135,7 @@ begin
                 -- already obtained in decode and hence can be forwarded lazily in an
                 -- extra register.
                 
-                assert false report "Store! Setting register_write_value to " & to_hstring(unsigned(operand_1) + unsigned(operand_2)) & " from appends " & to_hstring(unsigned(operand_1)) & " and " & to_hstring(unsigned(operand_2)) severity warning;
+                -- assert false report "Store! Setting register_write_value to " & to_hstring(unsigned(operand_1) + unsigned(operand_2)) & " from appends " & to_hstring(unsigned(operand_1)) & " and " & to_hstring(unsigned(operand_2)) severity warning;
                 register_write_value <= std_logic_vector(unsigned(operand_1) + unsigned(operand_2));
             when B =>
                 -- Branch instruction, also no write value.
@@ -143,7 +143,7 @@ begin
             when U =>
                 -- This is LUI and AUIPC. The decode stage handles setting the low 12 bits of the
                 -- immediate, so all we do here is just an assignment.
-                if (?? is_lui) then
+                if (is_lui = '1') then
                     register_write_value <= operand_2;
                 else
                     register_write_value <= std_logic_vector(unsigned(operand_2) + unsigned(pc));

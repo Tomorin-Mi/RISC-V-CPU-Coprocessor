@@ -1,12 +1,8 @@
 -- Board harness module.
 --
--- This module is designed to instantiate our processor, any instances
--- of IMEM and DMEM required, and then duct-tape the various IO components
--- of the Basys3 board to the processor's ports.
---
--- TODO for now this file is stubbed to the adder unit to demonstrate usage
--- of the makefile to orchestrate using Vivado without having the bloated
--- Swing interface open. This needs to be re-written to use the processor.
+-- This module mostly serves to map the names of signals as defined in the constraints
+-- file to the ones in the top-level entity, without actually altering the constraints
+-- file. It also serves as the top-level entity in the makefile-directed build process.
 
 library ieee;
 use ieee.std_logic_1164.all;
@@ -22,10 +18,9 @@ entity board is
         sw : in std_logic_vector (15 downto 0);
         led : out std_logic_vector (15 downto 0);
         -- 7-Segment display.
-        seg : out std_logic_vector (6 downto 0);
+        seg : out std_logic_vector (0 to 6);
         dp : out std_logic;
         an : out std_logic_vector (3 downto 0);
-        -- UART ports. Ignore these for now.
         RsRx : in std_logic;
         RsTx : out std_logic
     );
@@ -46,8 +41,9 @@ begin
 
             anode => an,
             segment => seg,
-            decimal_point => dp
-        );
+            decimal_point => dp,
 
-    RsTx <= '1';
+            uart_rx => RsRx,
+            uart_tx => RsTx
+        );
 end architecture;

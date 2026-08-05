@@ -12,7 +12,7 @@ entity sevenseg_driver is
         rst : in std_logic;
         value : in std_logic_vector (15 downto 0);
         anode : out std_logic_vector (3 downto 0);
-        segment : out std_logic_vector (6 downto 0)
+        segment : out std_logic_vector (0 to 6)
     );
 end sevenseg_driver;
  

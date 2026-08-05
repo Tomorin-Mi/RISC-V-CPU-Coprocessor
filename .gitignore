@@ -15,3 +15,8 @@ board.bit
 programs/*/*/*.o
 programs/*/*/*.bin
 programs/*/*/boot
+
+# Wave configurations for Vivado simulations. We don't want to commit these
+# since they're typically based on whatever the particular developer was
+# debugging at that time.
+*.wcfg

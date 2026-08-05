@@ -23,10 +23,43 @@
 // Max grade
 #define MAX_TOTAL 100
 
+// Needs to be present for simulation when we run the benchmarks, as UART
+// transmission is incredibly expensive in terms of cycles.
+#define DISABLE_UART
+
 // Memory-mapped byte registers for the 16-bit seven-segment value.
 #define IO_SEGOUT_LO_ADDR 0x00004001
 #define IO_SEGOUT_HI_ADDR 0x00004002
 
+#define IO_UART_TX_ADDR 0x00004007
+#define IO_UART_CTRL_ADDR 0x00004007
+
+#define IO_UART_RX_FULL 128
+#define IO_UART_RX_EMPTY 64
+#define IO_UART_TX_FULL 32
+#define IO_UART_TX_EMPTY 16
+
+void printf(const char *format);
+
+void printf(const char *format) {
+    volatile uint8_t *uart_ctrl = (volatile uint8_t *)IO_UART_CTRL_ADDR;
+    volatile uint8_t *uart_tx = (volatile uint8_t *)IO_UART_TX_ADDR;
+    for (int i = 0; format[i] != '\0'; i++) {
+        // Stall until the FIFO is empty.
+        while (*uart_ctrl & IO_UART_TX_FULL) {
+            // Inline ASM clobbering memory. This prevents the compiler from
+            // re-ordering that write.
+            __asm volatile (
+                ""
+                :
+                :
+                : "memory"
+            );
+        }
+
+        *uart_tx = format[i];
+    }
+}
 
 typedef struct {
     uint8_t ID;
@@ -175,13 +208,23 @@ int main(void) {
 
     // STEP 1: Copy the raw dataset from IMEM to DMEM and replace
     // every negative mark, which represents an empty field, with zero.
+
+    // Write a canary to the 7-segment display first though so we can see what's going on.
+    *(volatile uint16_t *)IO_SEGOUT_LO_ADDR = 0x0001;
+
+    #ifndef DISABLE_UART
+    printf("START\r\n");
+    #endif
+
+    *(volatile uint16_t *)IO_SEGOUT_LO_ADDR = 0x0008;
+
     for (int i = 0; i < NUM_STUDENT_RECORDS; i++) {
         processed_students[i].ID = students[i].ID;
 
         for (int j = 0; j < MARK_LEN; j++) {
             int8_t mark = students[i].records[j];
 
-            if (mark < 0) { // Enpty
+            if (mark < 0) { // Empty
                 processed_students[i].records[j] = 0;
             } else {
                 processed_students[i].records[j] = (uint8_t)mark;
@@ -191,6 +234,8 @@ int main(void) {
         // The total is calculated during STEP 2.
         processed_students[i].total = 0;
     }
+
+    *(volatile uint16_t *)IO_SEGOUT_LO_ADDR = 0x0002;
 
     // STEP 2: Sum the five marks for each record and cap the total at 100.
     for (int i = 0; i < NUM_STUDENT_RECORDS; i++) {
@@ -206,6 +251,8 @@ int main(void) {
 
         processed_students[i].total = (uint8_t)total;
     }
+
+    *(volatile uint16_t *)IO_SEGOUT_LO_ADDR = 0x0003;
 
     // STEP 3: Remove duplicate IDs.
     //
@@ -290,6 +337,10 @@ int main(void) {
     *sevenseg_low = (uint8_t)(average & 0xFF);
     *sevenseg_high = (uint8_t)(average >> 8);
 
+    // Write the result to the UART console, if connected.
+    #ifndef DISABLE_UART
+    printf("DONE\r\n");
+    #endif
 
     // TODO don't do this - this is only to validate that the code works.
     __asm volatile (

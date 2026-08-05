@@ -33,7 +33,12 @@ architecture tb of control_flow_tb is
             data_mem_valid : in std_logic;
             data_mem_write_en : out std_logic;
             data_mem_write_data : out std_logic_vector (REGISTER_WIDTH - 1 downto 0);
-            data_mem_write_width : out natural range 1 to 4
+            data_mem_write_width : out natural range 1 to 4;
+            sw : in std_logic_vector (15 downto 0);
+            led : out std_logic_vector (15 downto 0);
+            display_register : out std_logic_vector (15 downto 0);
+            uart_rx : in std_logic;
+            uart_tx : out std_logic
         );
     end component;
 
@@ -51,6 +56,10 @@ architecture tb of control_flow_tb is
     signal dmem_write_en : std_logic;
     signal dmem_write_data : std_logic_vector (REGISTER_WIDTH - 1 downto 0);
     signal dmem_write_width : natural range 1 to 4;
+
+    signal sw : std_logic_vector (15 downto 0);
+    signal led : std_logic_vector (15 downto 0);
+    signal display_register : std_logic_vector (15 downto 0);
 
     -- Units of instructions
     constant INSTR_MEMORY_SIZE : natural := 64;
@@ -73,13 +82,21 @@ begin
 
     imem_proc: process (imem_addr, instr_mem_array)
         variable valid : std_logic := '0';
+        variable instruction_be : std_logic_vector(INSTRUCTION_WIDTH - 1 downto 0);
     begin
         valid := '1' when (0 <= unsigned(imem_addr(REGISTER_WIDTH - 2 downto 2)) and unsigned(imem_addr(REGISTER_WIDTH - 2 downto 2)) <= 63) else '0';
         -- imem_data <= emu_mem.get_memory((others => '0'));
         imem_valid <= valid;
 
         if ?? valid then
-            imem_data <= instr_mem_array(to_integer(unsigned(imem_addr(REGISTER_WIDTH - 2 downto 2))));
+            instruction_be := instr_mem_array(to_integer(unsigned(imem_addr(REGISTER_WIDTH - 2 downto 2))));
+
+            -- Swap endianess manually. We won't use the function to do this to avoid it simply testing that the endianess swapper is an involution
+            -- as opposed to actually checking if the processor is reading LE correctly.
+            imem_data(31 downto 24) <= instruction_be(7 downto 0);
+            imem_data(23 downto 16) <= instruction_be(15 downto 8);
+            imem_data(15 downto 8)  <= instruction_be(23 downto 16);
+            imem_data(7 downto 0)   <= instruction_be(31 downto 24);
         else
             imem_data <= (others => '0');
         end if;
@@ -95,15 +112,17 @@ begin
         -- just use it as a bit mask.
         aligned := (dmem_write_width = 1) or (dmem_write_width = 2 and dmem_addr(0) = '0') or (dmem_write_width = 4 and dmem_addr(1 downto 0) = "00");
 
-        if valid then
-            dmem_data(31 downto 24) <= data_mem_array(to_integer(unsigned(dmem_addr(REGISTER_WIDTH - 5 downto 0)) + 0));
-            dmem_data(23 downto 16) <= data_mem_array(to_integer(unsigned(dmem_addr(REGISTER_WIDTH - 5 downto 0)) + 1));
-            dmem_data(15 downto 8) <= data_mem_array(to_integer(unsigned(dmem_addr(REGISTER_WIDTH - 5 downto 0)) + 2));
-            dmem_data(7 downto 0) <= data_mem_array(to_integer(unsigned(dmem_addr(REGISTER_WIDTH - 5 downto 0)) + 3));
-            dmem_valid <= '1';
-        else
-            dmem_data <= (others => '0');
-            dmem_valid <= '0';
+        if rising_edge(clk) then
+            if valid then
+                dmem_data(31 downto 24) <= data_mem_array(to_integer(unsigned(dmem_addr(REGISTER_WIDTH - 5 downto 0)) + 0));
+                dmem_data(23 downto 16) <= data_mem_array(to_integer(unsigned(dmem_addr(REGISTER_WIDTH - 5 downto 0)) + 1));
+                dmem_data(15 downto 8) <= data_mem_array(to_integer(unsigned(dmem_addr(REGISTER_WIDTH - 5 downto 0)) + 2));
+                dmem_data(7 downto 0) <= data_mem_array(to_integer(unsigned(dmem_addr(REGISTER_WIDTH - 5 downto 0)) + 3));
+                dmem_valid <= '1';
+            else
+                dmem_data <= (others => '0');
+                dmem_valid <= '0';
+            end if;
         end if;
 
         if rst = '1' then
@@ -137,7 +156,12 @@ begin
         data_mem_valid => dmem_valid,
         data_mem_write_data => dmem_write_data,
         data_mem_write_en => dmem_write_en,
-        data_mem_write_width => dmem_write_width
+        data_mem_write_width => dmem_write_width,
+        sw => sw,
+        led => led,
+        display_register => display_register,
+        uart_rx => '1',
+        uart_tx => open
     );
 
     -- We will continue to use this for introspection. Later tests should not do this.
@@ -228,10 +252,13 @@ begin
                     "00000000000100010000000000100011", -- M[$x2] <- $x1
                     "00000000000000010000000110000011", -- $x3 <- M[$x2]
                     "00000000001100000001010001100011", -- BNE $x3, $x0, 8
-                    "00000000000100000000001000010011", -- $x4 <- 0x1
-                    "00000000000000010000001010000011", -- $x5 <- M[$x2]
-                    "00000000000000101001000001100011", -- JALR pc + $x5
-                    "00000000000100000000001100010011", -- $x6 <- 0x1
+                    "00000000000100000000001000010011", -- $x4 <- 0x1 (should be skipped)
+                    "10000000000000000000001010110111", -- $x5 <- 0x80000000
+                    "00000011010000101000001010010011", -- $x5 <- $x5 + 0x34
+                    "00000000010100010010000000100011", -- M[$x2] <- $x5
+                    "00000000000000010010001100000011", -- $x6 <- M[$x2]
+                    "00000000000000110000000001100111", -- JALR pc + $x6
+                    "00000000000100000000001110010011", -- $x7 <- 0x1 (should be skipped)
                     "00000000000000000000000001100011", -- BEQ $x0, $x0, 0 (hcf)
                     others => "00000000000000000000000000000000"
                 );
@@ -244,7 +271,8 @@ begin
 
                 rst <= '0';
 
-                wait until (<< signal .control_flow_tb.uut.take_branch : boolean >>) and (unsigned(<< signal .control_flow_tb.uut.branch_vector : std_logic_vector(REGISTER_WIDTH - 1 downto 0) >>) = 0) for CLOCK_PERIOD * 384;
+                --wait until (<< signal .control_flow_tb.uut.take_branch : boolean >>) and (unsigned(<< signal .control_flow_tb.uut.branch_vector : std_logic_vector(REGISTER_WIDTH - 1 downto 0) >>) = 0) for CLOCK_PERIOD * 384;
+                wait for CLOCK_PERIOD * 20;
                 wait for CLOCK_PERIOD * 3;
                 wait until falling_edge(clk);
 
@@ -274,14 +302,20 @@ begin
 
                 check_equal(
                     unsigned(reg_file_spy(5)),
-                    8,
-                    "Register mismatch for x5 (jump, load)"
+                    unsigned'(X"8000_0034"),
+                    "Register mismatch for x5 (jump, setup)"
                 );
 
                 check_equal(
                     unsigned(reg_file_spy(6)),
+                    unsigned'(X"8000_0034"),
+                    "Register mismatch for x6 (jump, load)"
+                );
+
+                check_equal(
+                    unsigned(reg_file_spy(7)),
                     0,
-                    "Register mismatch for x6 (jump, hazard)"
+                    "Register mismatch for x7 (jump, hazard)"
                 );
             end if;
         end loop;

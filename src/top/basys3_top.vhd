@@ -14,6 +14,8 @@ library ieee;
 use ieee.std_logic_1164.all;
 
 use work.riscv.all;
+use work.implementation.all;
+use work.assignment.all;
 
 entity basys3_top is
     generic (
@@ -38,12 +40,78 @@ entity basys3_top is
 
         -- Four-digit seven-segment display.
         anode : out std_logic_vector(3 downto 0);
-        segment : out std_logic_vector(6 downto 0);
-        decimal_point : out std_logic
+        segment : out std_logic_vector(0 to 6);
+        decimal_point : out std_logic;
+
+        -- UART.
+        uart_rx : in std_logic;
+        uart_tx : out std_logic
     );
 end entity;
 
 architecture structural of basys3_top is
+    component board_instruction_memory is
+        generic (
+            imem_contents : imem_init_vec_t
+        );
+        port (
+            instr_mem_addr : in std_logic_vector (REGISTER_WIDTH - 1 downto 0);
+            instr_mem_data : out std_logic_vector (INSTRUCTION_WIDTH - 1 downto 0);
+            instr_mem_valid : out std_logic
+        );
+    end component;
+
+    component board_data_memory is
+        generic (
+            memory_size : positive
+        );
+        port (
+            clk : in std_logic;
+            addr : in std_logic_vector (REGISTER_WIDTH - 1 downto 0);
+            read_data : out std_logic_vector (REGISTER_WIDTH - 1 downto 0);
+            read_data_valid : out std_logic;
+            write_data : in std_logic_vector (INSTRUCTION_WIDTH - 1 downto 0);
+            write_en : in std_logic;
+            write_width : in natural range 1 to 4
+        );
+    end component;
+
+    component core is
+        port (
+            clk : in std_logic;
+            rst : in std_logic;
+            instr_mem_addr : out std_logic_vector (REGISTER_WIDTH - 1 downto 0);
+            instr_mem_data : in std_logic_vector (INSTRUCTION_WIDTH - 1 downto 0);
+            instr_mem_valid : in std_logic;
+            data_mem_addr : out std_logic_vector (REGISTER_WIDTH - 1 downto 0);
+            data_mem_data : in std_logic_vector (REGISTER_WIDTH - 1 downto 0);
+            data_mem_valid : in std_logic;
+            data_mem_write_en : out std_logic;
+            data_mem_write_data : out std_logic_vector (REGISTER_WIDTH - 1 downto 0);
+            data_mem_write_width : out natural range 1 to 4;
+            -- Basys3 IO ports. These can be stubbed if the synthesis target is not the
+            -- aforementioned.
+            sw : in std_logic_vector (15 downto 0);
+            led : out std_logic_vector (15 downto 0);
+            display_register : out std_logic_vector (15 downto 0);
+            uart_rx : in std_logic;
+            uart_tx : out std_logic
+        );
+    end component;
+
+    component sevenseg_driver is
+        generic (
+            CYCLES_PER_DIGIT : positive := 25000
+        );
+        port (
+            clk : in std_logic;
+            rst : in std_logic;
+            value : in std_logic_vector (15 downto 0);
+            anode : out std_logic_vector (3 downto 0);
+            segment : out std_logic_vector (6 downto 0)
+        );
+    end component;
+
     -- Conditioned button signals.
     signal run_button_level : std_logic;
     signal run_button_pulse : std_logic;
@@ -67,21 +135,8 @@ architecture structural of basys3_top is
     signal core_dmem_write_en : std_logic;
     signal core_dmem_write_width : natural range 1 to 4;
 
-    -- External data-memory side of the interconnect.
-    signal memory_addr : std_logic_vector(REGISTER_WIDTH - 1 downto 0);
-    signal memory_read_data : std_logic_vector(REGISTER_WIDTH - 1 downto 0);
-    signal memory_valid : std_logic;
-    signal memory_write_data : std_logic_vector(REGISTER_WIDTH - 1 downto 0);
-    signal memory_write_en : std_logic;
-    signal memory_write_width : natural range 1 to 4;
+    signal seven_segment_value : std_logic_vector (15 downto 0);
 
-    -- I/O side of the interconnect.
-    signal io_addr : std_logic_vector(REGISTER_WIDTH - 1 downto 0);
-    signal io_write_data : std_logic_vector(REGISTER_WIDTH - 1 downto 0);
-    signal io_write_en : std_logic;
-    signal io_read_data : std_logic_vector(REGISTER_WIDTH - 1 downto 0);
-    signal io_hit : std_logic;
-    signal display_overflow : std_logic;
 begin
     -- The decimal point is unused and active-low, so keep it off.
     decimal_point <= '1';
@@ -120,56 +175,60 @@ begin
             running_out => core_running
         );
 
-    memory_io_interconnect_inst: entity work.memory_io_interconnect
-        port map (
-            core_addr => core_dmem_addr,
-            core_write_data  => core_dmem_write_data,
-            core_write_en => core_dmem_write_en,
-            core_write_width => core_dmem_write_width,
-            core_read_data => core_dmem_read_data,
-            core_valid => core_dmem_valid,
 
-            dmem_addr => memory_addr,
-            dmem_read_data => memory_read_data,
-            dmem_valid => memory_valid,
-            dmem_write_data => memory_write_data,
-            dmem_write_en => memory_write_en,
-            dmem_write_width => memory_write_width,
+    sevenseg_driver_inst: sevenseg_driver generic map (
+        CYCLES_PER_DIGIT => CYCLES_PER_DIGIT
+    )
+     port map(
+        clk => clk,
+        rst => reset_button,
+        value => seven_segment_value,
+        anode => anode,
+        segment => segment
+    );
 
-            io_addr => io_addr,
-            io_write_data => io_write_data,
-            io_write_en => io_write_en,
-            io_read_data => io_read_data,
-            io_hit => io_hit
-        );
-
-    io_subsystem_inst: entity work.io_subsystem
-        generic map (
-            CYCLES_PER_DIGIT => CYCLES_PER_DIGIT
-        )
-        port map (
-            clk => clk,
-            rst => reset_button,
-            addr => io_addr,
-            write_data => io_write_data,
-            write_en => io_write_en,
-            read_data => io_read_data,
-            io_hit => io_hit,
-            switches_raw => switches,
-            leds => leds,
-            anode => anode,
-            segment => segment,
-            display_overflow => display_overflow
-        );
-
-    -- TODO(integration): Instantiate the processor core here.
-    --
     -- The core currently has no clock-enable input. Do not gate the
     -- physical clock with core_enable; the core should instead use it
     -- as a synchronous clock-enable for its state-holding components.
+    core_inst: core port map (
+        clk => clk,
+        rst => reset_button,
+        instr_mem_addr => core_imem_addr,
+        instr_mem_data => core_imem_data,
+        instr_mem_valid => core_imem_valid,
+        data_mem_addr => core_dmem_addr,
+        data_mem_data => core_dmem_read_data,
+        data_mem_valid => core_dmem_valid,
+        data_mem_write_en => core_dmem_write_en,
+        data_mem_write_data => core_dmem_write_data,
+        data_mem_write_width => core_dmem_write_width,
+        sw => switches,
+        led => open,
+        display_register => seven_segment_value,
+        uart_rx => uart_rx,
+        uart_tx => uart_tx
+    );
 
-    -- TODO(integration): Instantiate instruction memory here.
+    leds <= seven_segment_value;
 
-    -- TODO(integration): Instantiate data memory here.
+    board_instruction_memory_inst: board_instruction_memory generic map (
+        imem_contents => IMEM_INIT_ACTIVE_PROGRAM
+    ) port map (
+        instr_mem_addr => core_imem_addr,
+        instr_mem_data => core_imem_data,
+        instr_mem_valid => core_imem_valid 
+    );
+
+    board_data_memory_inst: board_data_memory generic map (
+        memory_size => synth_memory_size
+    ) port map (
+        clk => clk,
+        addr => core_dmem_addr,
+        read_data => core_dmem_read_data,
+        read_data_valid => core_dmem_valid,
+        write_data => core_dmem_write_data,
+        write_en => core_dmem_write_en,
+        write_width => core_dmem_write_width
+    );
 
 end architecture;

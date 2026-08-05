@@ -2,7 +2,7 @@
 ENTRY(_start)
 
 SECTIONS {
-    . = 0x8000000;
+    . = 0x80000000;
     .text.start : {
         boot.o( .text )
     }
