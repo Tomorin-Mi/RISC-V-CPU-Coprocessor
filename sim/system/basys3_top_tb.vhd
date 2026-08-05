@@ -47,7 +47,9 @@ begin
             leds => leds,
             anode => anode,
             segment => segment,
-            decimal_point => decimal_point
+            decimal_point => decimal_point,
+            uart_rx => '1',
+            uart_tx => open
         );
 
     pc_spy <= << signal .basys3_top_tb.dut.core_inst.pc :

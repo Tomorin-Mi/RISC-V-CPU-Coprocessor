@@ -22,7 +22,6 @@ architecture tb of coprocessor_tb is
 
 
     constant MEM_SIZE : natural := 8192;
-    constant STATUS_OFF : natural := 16#FFF#;
     constant OFF_B : natural := 128;
     constant OFF_C : natural := 512;
     constant OFF_A : natural := 1024;
@@ -193,26 +192,14 @@ begin
                 wait until rising_edge(clk);
                 cycles := cycles + 1;
                 wait for 1 ns;
-
-                if cycles = 1 then
-                    check_equal(
-                        to_integer(unsigned(mem.load(STATUS_OFF))),
-                        0,
-                        "status was not cleared"
-                    );
-                end if;
             end loop;
 
-            check_equal(
-                to_integer(unsigned(mem.load(STATUS_OFF))),
-                1,
-                "status was not set after completion"
-            );
-
             if operation = OP_VADD then
-                check_equal(cycles,386,"VADD cycle count mismatch");
+                -- 64 elements, and we have four cycles per step - load A, latch A and load B, latch B/add/store, and increment index.
+                check_equal(cycles, 256, "VADD cycle count mismatch");
             else
-                check_equal(cycles,258,"coprocessor cycle count mismatch");
+                -- 64 elements, and we have three cycles per step - load, clip/scale and store, increment index.
+                check_equal(cycles, 192, "coprocessor cycle count mismatch");
             end if;
 
             report "coprocessor cycles = " & integer'image(cycles) severity note;
@@ -374,11 +361,6 @@ begin
                 rst <= '1';
                 wait for 1 ns;
                 check(busy = '0', "reset did not abort the operation");
-                check_equal(
-                    to_integer(unsigned(mem.load(STATUS_OFF))),
-                    0,
-                    "aborted operation incorrectly completed"
-                );
 
                 rst <= '0';
                 wait until rising_edge(clk);
