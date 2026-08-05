@@ -60,10 +60,10 @@ begin
                 -- If write is high and we aren't full, write. If read is high and we aren't empty,
                 -- read. If both are high, this results in the output window showing the written
                 -- value for a single cycle.
-                if (?? in_shift_en) and not (?? full) then
+                if (in_shift_en = '1') and (full = '0') then
                     fifo_arr(hi) <= in_data;
                     hi <= (hi + 1) mod queue_len;
-                elsif (?? out_shift_en) and not (?? empty) then
+                elsif (out_shift_en = '1') and (empty = '0') then
                     lo <= (lo + 1) mod queue_len;
                 end if;
             end if;

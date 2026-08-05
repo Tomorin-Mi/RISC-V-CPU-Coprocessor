@@ -27,9 +27,10 @@ package implementation is
     --      - [0x80000000-0xC0000000) - Program ROM. Stores to here cause exceptions.
     --      - [0xC0000000-0xFFFFFFFF] - Program RAM. Readable and writable.
 
-    -- Reset vector - this is what the PC is set to on reset.
+    -- Reset vector - this is what the PC is set to on reset, and also defines the start of IMEM.
     constant RESET_VECTOR : std_logic_vector (REGISTER_WIDTH - 1 downto 0) := X"80000000";
-    constant MEMORY_START : std_logic_vector (REGISTER_WIDTH - 1 downto 0) := X"C0000000";
+    constant IMEM_START : std_logic_vector (REGISTER_WIDTH - 1 downto 0) := RESET_VECTOR;
+    constant MEMORY_START : std_logic_vector (REGISTER_WIDTH - 1 downto 0) := X"F0000000";
     constant IO_BASE : std_logic_vector (REGISTER_WIDTH - 1 downto 0) := X"00004000";
 
     -- IO registers
@@ -39,12 +40,22 @@ package implementation is
     constant IO_SEGOUT_LED_HI : std_logic_vector(REGISTER_WIDTH - 1 downto 0) := X"00004004";
     constant IO_SEGOUT_SW_LO : std_logic_vector(REGISTER_WIDTH - 1 downto 0) := X"00004005";
     constant IO_SEGOUT_SW_HI : std_logic_vector(REGISTER_WIDTH - 1 downto 0) := X"00004006";
+    constant IO_UART_TX : std_logic_vector(REGISTER_WIDTH - 1 downto 0) := X"00004007";
+    constant IO_UART_RX : std_logic_vector(REGISTER_WIDTH - 1 downto 0) := X"00004008";
+    constant IO_UART_CTRL : std_logic_vector(REGISTER_WIDTH - 1 downto 0) := X"00004009";
 
     -- Instruction array.
     type instructions_t is array (natural range <>) of std_logic_vector(31 downto 0);
 
-    -- RAM size. We're using BRAMs for memory, and hence this is limited to the puny xc7a35t's ~219KiB of BRAM.
-    constant MEMORY_SIZE : positive := 1024;
+    -- RAM size. We're using BRAMs for memory, and hence this is limited to the puny xc7a35t's ~219KiB of BRAM. Since
+    -- the one we actually synthesize interleaves four segments, and since we synthesize it using 8-bit blocks, it will
+    -- round up to the x9 configuration, pushing the closest 'round' number to that of 192KiB up to 216KiB, with our
+    -- address range totalling with this to cause overutilization of the BRAMs. Hence when synthesizing, we drop this
+    -- to 128KiB, and all of the synth C programs link against that as the ceiling of memory.
+    constant MEMORY_SIZE : positive := 196608;
+
+    -- Not even enough to run MS-DOS (>=5.0).
+    constant SYNTH_MEMORY_SIZE : positive := 131072;
 
     type memory_op_width_t is (
         BYTE,

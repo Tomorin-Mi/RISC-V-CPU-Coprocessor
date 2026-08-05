@@ -6,7 +6,7 @@ use ieee.std_logic_1164.all;
 
 entity button_conditioner is
     generic (
-        STABLE_CYCLES : positive := 200000
+        STABLE_CYCLES : positive := 40000
     );
     port (
         clk : in std_logic;

@@ -4,6 +4,6 @@
 .section .text
 .global _start
 _start:
-    lui sp, 0xF0003
+    lui sp, 0xF0002
     add s0, zero, sp
     j main
